@@ -5,6 +5,6 @@ window.__ENV__ = {
   // Mode Mock:
   // false = Konsumsi backend API nyata (default untuk integrasi)
   // true  = Gunakan mode simulasi mock lokal
-  ENABLE_MOCK: false, //pake ini cuma buat nembak ke be lokal, kalo udah bisa consume jangan diidupin ini
+  ENABLE_MOCK: true, //pake ini cuma buat nembak ke be lokal, kalo udah bisa consume jangan diidupin ini
 };
 

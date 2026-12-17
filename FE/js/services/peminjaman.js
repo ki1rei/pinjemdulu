@@ -217,6 +217,7 @@ export async function getKelolaPeminjaman(params = {}) {
     tanggalMulai: item.tglMulai,
     tanggalSelesai: item.tglSelesai,
     tanggalPengambilan: item.tanggalPengambilan,
+    fotoPengambilan: item.fotoPengambilanUrl || item.fotoPengambilan || null,
     tanggalPengajuan: item.tanggalPengajuan || item.createdAt,
     keperluan: item.keperluan || '—',
     status: item.status,

@@ -140,6 +140,8 @@ export async function getKelolaPengembalian(params = {}) {
     tanggalSelesai: item.tglSelesai,
     tanggalPengambilan: item.tanggalPengambilan,
     tanggalDikembalikan: item.tanggalDikembalikan,
+    fotoPengambilan: item.fotoPengambilanUrl || item.fotoPengambilan || null,
+    fotoKondisi: item.fotoKondisiUrl || item.fotoKondisi || null,
     tanggalPengembalian: item.tanggalDikembalikan || item.tanggalDiajukan || item.tanggalPengembalian,
     tanggalDiajukan: item.tanggalDiajukan,
     status: item.status,
