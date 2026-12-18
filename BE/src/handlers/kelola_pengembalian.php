@@ -26,17 +26,29 @@ function h_kg_list(array $p): void
     }
     filter_cari($w, ['nama_barang', 'nama_peminjam', 'nim_peminjam', 'oki_peminjam']);
     filter_rentang($w, 'tgl_mulai', 'tgl_selesai');
-    list_out(paginate(KOLOM_KEMBALI . ', no_whatsapp', 'v_pengembalian_detail', $w, 'COALESCE(tanggal_diajukan, tgl_selesai) DESC, id_peminjaman DESC'));
+    list_out(
+        paginate(KOLOM_KEMBALI . ', no_whatsapp', 'v_pengembalian_detail', $w, 'COALESCE(tanggal_diajukan, tgl_selesai) DESC, id_peminjaman DESC'),
+        fn(array $r): array => urlkan($r, [
+            'foto_pengambilan_path' => 'foto_pengambilan_url',
+            'foto_kondisi_path' => 'foto_kondisi_url',
+        ])
+    );
 }
 
 function h_kg_detail(array $p): void
 {
     $r = ambil_atau_404(
-        'SELECT * FROM v_pengembalian_detail WHERE id_pengembalian = :id AND id_organisasi_pemilik = :org',
+        'SELECT v.*, p.foto_pengambilan_path
+         FROM v_pengembalian_detail v
+         JOIN peminjaman p ON p.id_peminjaman = v.id_peminjaman
+         WHERE v.id_pengembalian = :id AND v.id_organisasi_pemilik = :org',
         ['id' => path_id($p), 'org' => me()['id_organisasi']],
         'Pengembalian tidak ditemukan'
     );
-    json_out(camelize(urlize($r, 'foto_kondisi_path', 'foto_kondisi_url')));
+    json_out(camelize(urlkan($r, [
+        'foto_pengambilan_path' => 'foto_pengambilan_url',
+        'foto_kondisi_path' => 'foto_kondisi_url',
+    ])));
 }
 
 /** POST .../setujui (multipart): jumlah, tanggal, kondisi (Baik|Rusak), foto, sanksi? */

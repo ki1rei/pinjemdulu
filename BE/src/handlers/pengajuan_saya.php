@@ -16,7 +16,8 @@ const KOLOM_PINJAM = "id_peminjaman, nim_peminjam, nama_peminjam, oki_peminjam, 
 
 const KOLOM_KEMBALI = 'id_pengembalian, id_peminjaman, nim_peminjam, nama_peminjam, oki_peminjam, id_organisasi_pemilik,
     oki_pemilik, nama_barang, jumlah_pinjam, tgl_mulai, tanggal_pengambilan, tgl_selesai, keperluan,
-    tanggal_diajukan, tanggal_dikembalikan, status, lewat_tenggat';
+    tanggal_diajukan, tanggal_dikembalikan, status, lewat_tenggat, foto_kondisi_path,
+    (SELECT foto_pengambilan_path FROM peminjaman p WHERE p.id_peminjaman = v_pengembalian_detail.id_peminjaman) AS foto_pengambilan_path';
 
 function pinjam_map(array $r): array
 {
@@ -105,7 +106,13 @@ function h_saya_pengembalian_list(array $p): void
     }
     filter_cari($w, ['nama_barang', 'oki_pemilik']);
     filter_rentang($w, 'tgl_mulai', 'tgl_selesai');
-    list_out(paginate(KOLOM_KEMBALI, 'v_pengembalian_detail', $w, 'COALESCE(tanggal_diajukan, tgl_selesai) DESC, id_peminjaman DESC'));
+    list_out(
+        paginate(KOLOM_KEMBALI, 'v_pengembalian_detail', $w, 'COALESCE(tanggal_diajukan, tgl_selesai) DESC, id_peminjaman DESC'),
+        fn(array $r): array => urlkan($r, [
+            'foto_pengambilan_path' => 'foto_pengambilan_url',
+            'foto_kondisi_path' => 'foto_kondisi_url',
+        ])
+    );
 }
 
 function h_saya_pengembalian_detail(array $p): void
