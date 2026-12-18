@@ -190,7 +190,7 @@ export async function getKelolaPeminjaman(params = {}) {
   if (params.mulai || params.dari) queryParams.set('dari', params.mulai || params.dari);
   if (params.selesai || params.sampai) queryParams.set('sampai', params.selesai || params.sampai);
   if (params.page) queryParams.set('page', params.page);
-  if (params.limit || params.perPage) queryParams.set('limit', params.limit || params.perPage);
+  queryParams.set('limit', params.limit || params.perPage || 100);
   const qs = queryParams.toString() ? `?${queryParams.toString()}` : '';
 
   const res = await apiFetch(`/api/kelola-peminjaman${qs}`);

@@ -111,7 +111,7 @@ export async function getKelolaPengembalian(params = {}) {
   if (params.mulai || params.dari) queryParams.set('dari', params.mulai || params.dari);
   if (params.selesai || params.sampai) queryParams.set('sampai', params.selesai || params.sampai);
   if (params.page) queryParams.set('page', params.page);
-  if (params.limit || params.perPage) queryParams.set('limit', params.limit || params.perPage);
+  queryParams.set('limit', params.limit || params.perPage || 100);
   const qs = queryParams.toString() ? `?${queryParams.toString()}` : '';
 
   const res = await apiFetch(`/api/kelola-pengembalian${qs}`);
@@ -146,8 +146,11 @@ export async function getKelolaPengembalian(params = {}) {
     tanggalDiajukan: item.tanggalDiajukan,
     status: item.status,
     keperluan: item.keperluan || '—',
-    diprosesOleh: item.namaPemroses,
-    alasanPenolakan: item.alasanPenolakan,
+    kondisiKembali: item.kondisiKembali || item.kondisiPengembalian || null,
+    kondisiPengembalian: item.kondisiKembali || item.kondisiPengembalian || null,
+    sanksi: item.sanksi || null,
+    diprosesOleh: item.namaPemroses || item.diprosesOleh || null,
+    alasanPenolakan: item.alasanPenolakan || null,
     lewatTenggat: item.lewatTenggat,
     peminjam: {
       nama: item.namaPeminjam,

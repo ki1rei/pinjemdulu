@@ -1,6 +1,7 @@
 import { markNotificationsRead } from '../lib/navigation.js';
 /** Halaman Pengelolaan > List Pengajuan Penanggung Jawab. */
-import { getRequestPj, updateMockRequestPjStatus } from '../services/request-pj.js';
+import { getRequestPj, getRequestPjDetail, updateMockRequestPjStatus } from '../services/request-pj.js';
+import { refreshBadges } from '../services/badge.js';
 import { STATUS_REQUEST_PJ } from '../lib/constants.js';
 import { formatTanggal } from '../lib/format.js';
 import { renderIcon } from '../ui/icons.js';
@@ -214,7 +215,10 @@ function renderModal() {
   const status = statusInfo(row.status);
   const organization = (typeof row.organisasi === 'string' ? row.organisasi : row.organisasi?.namaOrganisasi) || row.okiPemohon || row.pemohon?.organisasi?.namaOrganisasi || row.pemohon?.displayOrganization || '—';
   const nim = row.pemohon?.nim || row.nimPemohon || row.nim || '—';
-  const attachment = row.lampiran?.nama || row.lampiran?.name || (row.lampiranUrl ? row.lampiranUrl.split('/').pop() : '') || '';
+  const rawLampiranName = row.lampiran?.nama || row.lampiran?.name || (row.lampiranUrl ? decodeURIComponent(String(row.lampiranUrl).split('?')[0].split('/').pop() || '') : '') || '';
+  const attachment = rawLampiranName;
+  const isImageAttachment = /\.(jpg|jpeg|png|webp|gif)$/i.test(rawLampiranName || String(row.lampiranUrl || '').split('?')[0]);
+  const attachmentIcon = isImageAttachment ? 'FileImage' : 'FileText';
   const statusClass = status.label === 'Menunggu' ? 'bg-amber-50 text-amber-600' : status.label === 'Disetujui' ? 'bg-green-50 text-green-700' : 'bg-red-50 text-red-600';
   const rejectionReasonText = row.alasanPenolakan || row.alasan_penolakan || '';
   return `
@@ -239,13 +243,20 @@ function renderModal() {
           ${status.label === 'Ditolak' ? `<div><p class="mb-2 text-base font-semibold text-slate-900">Alasan Penolakan</p><div class="rounded-2xl border border-slate-100 bg-white px-5 py-4 text-base font-medium text-slate-700 whitespace-pre-line">${escapeHtml(rejectionReasonText || '—')}</div></div>` : ''}
           <div>
             <p class="mb-2 text-base font-semibold text-slate-900">Lampiran Surat</p>
-            <div class="flex min-h-[62px] items-center gap-3 overflow-hidden rounded-2xl border border-slate-100 bg-white px-5 py-4">
-              <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-slate-50 text-slate-400">${renderIcon('FileImage', 'h-5 w-5')}</span>
-              ${row.lampiranUrl
-                ? `<a href="${escapeHtml(row.lampiranUrl)}" target="_blank" rel="noopener noreferrer" class="break-words text-base font-medium text-primary hover:underline">${escapeHtml(attachment || 'Unduh Berkas Surat SK')}</a>`
-                : `<span class="break-words text-base font-medium text-slate-800">${escapeHtml(attachment || 'Tidak ada lampiran surat')}</span>`
-              }
-            </div>
+            ${row.lampiranUrl
+              ? `<a href="${escapeHtml(row.lampiranUrl)}" target="_blank" rel="noopener noreferrer" class="group flex min-h-[62px] items-center justify-between gap-3 overflow-hidden rounded-2xl border border-slate-200 bg-white px-5 py-4 transition-colors hover:border-primary/40 hover:bg-slate-50">
+                  <span class="flex min-w-0 items-center gap-3">
+                    <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-slate-50 text-slate-500 group-hover:bg-primary/10 group-hover:text-primary">${renderIcon(attachmentIcon, 'h-5 w-5')}</span>
+                    <span class="truncate text-base font-medium text-primary group-hover:underline">${escapeHtml(attachment || 'Buka Berkas Surat SK')}</span>
+                  </span>
+                  <span class="inline-flex shrink-0 items-center gap-1.5 text-xs font-semibold text-primary"><span>Buka</span>${renderIcon('ExternalLink', 'h-4 w-4')}</span>
+                </a>
+                ${isImageAttachment ? `<a href="${escapeHtml(row.lampiranUrl)}" target="_blank" rel="noopener noreferrer" class="mt-3 block overflow-hidden rounded-2xl border border-slate-100 bg-slate-50 p-2"><img src="${escapeHtml(row.lampiranUrl)}" alt="${escapeHtml(attachment || 'Lampiran surat')}" class="mx-auto max-h-64 rounded-xl object-contain" /></a>` : ''}`
+              : `<div class="flex min-h-[62px] items-center gap-3 overflow-hidden rounded-2xl border border-slate-100 bg-white px-5 py-4">
+                  <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-slate-50 text-slate-400">${renderIcon(attachmentIcon, 'h-5 w-5')}</span>
+                  <span class="break-words text-base font-medium text-slate-800">${escapeHtml(attachment || 'Tidak ada lampiran surat')}</span>
+                </div>`
+            }
           </div>
         </div>
 
@@ -326,7 +337,24 @@ export async function mount(root) {
     const action = button.dataset.action;
     const id = button.dataset.id;
     if (action === 'close-modal' || action === 'close-feedback-modal') { modalRow = null; feedbackModal = null; rejectionReason = ''; rejectionValidationCount = 0; refresh(); return; }
-    if (action === 'detail') { modalRow = rows.find((row) => String(row.id) === String(id)) || null; feedbackModal = null; refresh(); return; }
+    if (action === 'detail') {
+      const selected = rows.find((row) => String(row.id) === String(id)) || null;
+      modalRow = selected;
+      feedbackModal = null;
+      refresh();
+      if (selected && !selected.lampiranUrl) {
+        try {
+          const detail = await getRequestPjDetail(id);
+          if (detail && modalRow && String(modalRow.id) === String(id)) {
+            modalRow = { ...modalRow, ...detail, id: modalRow.id };
+            refresh();
+          }
+        } catch {
+          /* tetap tampilkan ringkasan bila detail gagal dimuat */
+        }
+      }
+      return;
+    }
     if (action === 'tab') {
       activeTab = button.dataset.tab;
       if (activeTab === STATUS_REQUEST_PJ.MENUNGGU) markNotificationsRead('request-pj', [STATUS_REQUEST_PJ.MENUNGGU], rows);
@@ -371,6 +399,7 @@ export async function mount(root) {
       try {
         await updateMockRequestPjStatus(requestId, isApprove ? STATUS_REQUEST_PJ.DISETUJUI : STATUS_REQUEST_PJ.DITOLAK, isApprove ? null : rejectionReason.trim());
         rows = await getRequestPj();
+        refreshBadges();
         modalRow = null;
         // Setelah status diperbarui, tampilkan notifikasi pada daftar selama 3 detik.
         feedbackModal = null;
@@ -420,7 +449,6 @@ export async function mount(root) {
       }
       return;
     }
-    if (event.target.id === 'rejection-reason') { rejectionReason = event.target.value; return; }
     if (event.target.id !== 'search-pemohon-pj') return;
     searchTerm = event.target.value;
     currentPage = 1;

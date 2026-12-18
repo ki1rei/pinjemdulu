@@ -11,17 +11,22 @@ const STATUS_PENGEMBALIAN = ['Menunggu', 'Dikembalikan', 'Ditolak', 'Terlambat']
 
 const KOLOM_PINJAM = "id_peminjaman, nim_peminjam, nama_peminjam, oki_peminjam, logo_peminjam, id_inventaris, nama_barang,
     id_organisasi_pemilik, oki_pemilik, logo_pemilik, jumlah_pinjam, tanggal_pengajuan, tgl_mulai, tgl_selesai,
-    tanggal_pengambilan, keperluan, status, alasan_penolakan, nama_pemroses, created_at,
+    tanggal_pengambilan, foto_pengambilan_path, keperluan, status, alasan_penolakan, nama_pemroses, created_at,
     (status = 'Dipinjam') AS bisa_ajukan_pengembalian";
 
 const KOLOM_KEMBALI = 'id_pengembalian, id_peminjaman, nim_peminjam, nama_peminjam, oki_peminjam, id_organisasi_pemilik,
     oki_pemilik, nama_barang, jumlah_pinjam, tgl_mulai, tanggal_pengambilan, tgl_selesai, keperluan,
-    tanggal_diajukan, tanggal_dikembalikan, status, lewat_tenggat, foto_kondisi_path,
+    tanggal_diajukan, tanggal_dikembalikan, status, lewat_tenggat, kondisi_kembali, sanksi,
+    alasan_penolakan, nama_pemroses, foto_kondisi_path,
     (SELECT foto_pengambilan_path FROM peminjaman p WHERE p.id_peminjaman = v_pengembalian_detail.id_peminjaman) AS foto_pengambilan_path';
 
 function pinjam_map(array $r): array
 {
-    return urlkan($r, ['logo_pemilik' => 'logo_pemilik_url', 'logo_peminjam' => 'logo_peminjam_url']);
+    return urlkan($r, [
+        'logo_pemilik' => 'logo_pemilik_url',
+        'logo_peminjam' => 'logo_peminjam_url',
+        'foto_pengambilan_path' => 'foto_pengambilan_url',
+    ]);
 }
 
 /** Data pengembalian sebuah peminjaman (termasuk baris 'Terlambat' virtual), atau null. */

@@ -98,3 +98,58 @@ test('pages-kelola-peminjaman: modal pengambilan menonaktifkan datepicker dan at
     setMockEnabled(null);
   }
 });
+
+test('pages-kelola-peminjaman: menyembunyikan status fase pengembalian (Pengembalian, Selesai, Menunggu Pengembalian)', async () => {
+  setMockEnabled(true);
+  const extraRows = [
+    {
+      id: 'pinjam-aktif-test',
+      idPeminjaman: 'pinjam-aktif-test',
+      status: 'Dipinjam',
+      startDate: '2026-12-17',
+      endDate: '2026-12-20',
+      jumlahPinjam: 1,
+      pengguna: { nama: 'Peminjam Aktif Uji', displayOrganization: 'HMTI' },
+      inventaris: { namaBarang: 'Barang Dipinjam Uji', namaOrganisasi: 'BEM' },
+    },
+    {
+      id: 'pinjam-pengembalian-test',
+      idPeminjaman: 'pinjam-pengembalian-test',
+      status: 'Pengembalian',
+      startDate: '2026-12-15',
+      endDate: '2026-12-18',
+      jumlahPinjam: 1,
+      pengguna: { nama: 'Peminjam Pengembalian Uji', displayOrganization: 'HMTI' },
+      inventaris: { namaBarang: 'Barang Pengembalian Uji', namaOrganisasi: 'BEM' },
+    },
+    {
+      id: 'pinjam-selesai-test',
+      idPeminjaman: 'pinjam-selesai-test',
+      status: 'Selesai',
+      startDate: '2026-12-14',
+      endDate: '2026-12-17',
+      jumlahPinjam: 1,
+      pengguna: { nama: 'Peminjam Selesai Uji', displayOrganization: 'HMTI' },
+      inventaris: { namaBarang: 'Barang Selesai Uji', namaOrganisasi: 'BEM' },
+    },
+  ];
+  mockPeminjaman.unshift(...extraRows);
+
+  const root = {
+    innerHTML: '',
+    addEventListener() {},
+    removeEventListener() {},
+    querySelector() { return null; },
+  };
+
+  try {
+    await KelolaPeminjamanPage.mount(root);
+    assert.ok(root.innerHTML.includes('Barang Dipinjam Uji'), 'Status Dipinjam harus tampil di Kelola Peminjaman');
+    assert.equal(root.innerHTML.includes('Barang Pengembalian Uji'), false, 'Status Pengembalian tidak boleh tampil di Kelola Peminjaman');
+    assert.equal(root.innerHTML.includes('Barang Selesai Uji'), false, 'Status Selesai tidak boleh tampil di Kelola Peminjaman');
+  } finally {
+    KelolaPeminjamanPage.unmount();
+    mockPeminjaman.splice(0, extraRows.length);
+    setMockEnabled(null);
+  }
+});

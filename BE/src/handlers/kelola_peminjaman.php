@@ -23,6 +23,8 @@ function h_kp_list(array $p): void
     $st = qs_enum_multi('status', STATUS_PEMINJAMAN);
     if ($st) {
         $w->add('status::text = ANY(CAST(? AS text[]))', [pg_array($st)]);
+    } else {
+        $w->add("status::text = ANY(ARRAY['Diajukan','Disetujui','Dipinjam','Ditolak'])");
     }
     filter_cari($w, ['nama_barang', 'nama_peminjam', 'nim_peminjam', 'oki_peminjam']);
     filter_rentang($w, 'tgl_mulai', 'tgl_selesai');

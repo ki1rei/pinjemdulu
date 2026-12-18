@@ -6,9 +6,12 @@ import { markNotificationsRead } from '../lib/navigation.js';
 import {
   getPeminjaman,
   getKelolaPeminjaman,
+  getKelolaPeminjamanDetail,
   updateMockPeminjamanStatus,
   updateMockPeminjamanPickup,
 } from "../services/peminjaman.js";
+import { refreshBadges } from "../services/badge.js";
+import { isMockEnabled } from "../services/client.js";
 import { STATUS_PEMINJAMAN } from "../lib/constants.js";
 import { formatTanggal } from "../lib/format.js";
 import { renderIcon } from "../ui/icons.js";
@@ -489,16 +492,34 @@ function renderModal() {
           <div class="flex items-center justify-between gap-6"><p class="text-base font-medium text-slate-900">Status</p><div class="flex items-center gap-2">${renderStatusChip({ status: row.status })}${isTerlambat ? `<span class="relative inline-flex items-center text-rose-600" title="Waktu Terlambat: ${daysLate} Hari">${renderIcon("AlertCircle", "h-5 w-5")}</span>` : ""}</div></div>
           ${isDitolak ? `<div><p class="mb-2 text-base font-medium text-slate-900">Alasan Penolakan</p><div class="rounded-2xl border border-slate-100 bg-white px-5 py-4 text-base font-medium text-slate-700">${escapeHtml(row.alasanPenolakan || "Peminjaman tidak dapat diproses karena alasan operasional")}</div></div>` : ""}
           <div><p class="mb-2 text-base font-medium text-slate-900">Keperluan Peminjaman Barang</p><div class="rounded-2xl border border-slate-100 bg-white px-5 py-4 text-base font-medium text-slate-800">${escapeHtml(row.keperluan || "Seminar BEM")}</div></div>
-          ${isDipinjam ? `<div><p class="mb-2 text-base font-medium text-slate-900">Foto Barang Saat Diambil</p>${row.fotoPengambilan ? `<img src="${escapeHtml(row.fotoPengambilan)}" alt="Foto barang saat diambil" class="max-h-56 rounded-xl object-contain">` : `<p class="rounded-xl bg-slate-50 px-4 py-3 text-sm text-slate-500">Foto pengambilan belum tersedia.</p>`}</div>` : ""}
+          ${isDipinjam || isTerlambat || row.fotoPengambilan ? `<div><p class="mb-2 text-base font-medium text-slate-900">Foto Barang Saat Diambil</p>${row.fotoPengambilan ? `<a href="${escapeHtml(row.fotoPengambilan)}" target="_blank" rel="noopener noreferrer" title="Buka foto di tab baru" class="inline-block overflow-hidden rounded-xl border border-slate-100 bg-slate-50 p-1.5 transition hover:border-primary/40"><img src="${escapeHtml(row.fotoPengambilan)}" alt="Foto barang saat diambil" class="max-h-56 rounded-lg object-contain"></a>` : `<p class="rounded-xl bg-slate-50 px-4 py-3 text-sm text-slate-500">Foto pengambilan belum tersedia.</p>`}</div>` : ""}
         </div>
         <div class="mt-6 flex justify-end"><button type="button" data-action="close-modal" class="rounded-xl bg-primary px-5 py-3 text-sm font-semibold text-primary-foreground button-hover-soft-neutral">Tutup</button></div>
       </section>
     </div>`;
 }
 
+const VALID_KELOLA_PEMINJAMAN_STATUSES = new Set([
+  STATUS_PEMINJAMAN.DIAJUKAN,
+  "diajukan",
+  "menunggu_persetujuan",
+  STATUS_PEMINJAMAN.DISETUJUI,
+  "disetujui",
+  STATUS_PEMINJAMAN.DIPINJAM,
+  "dipinjam",
+  "sedang dipinjam",
+  "sedang_dipinjam",
+  STATUS_PEMINJAMAN.DITOLAK,
+  "ditolak",
+]);
+
 async function loadRows() {
   const all = await getKelolaPeminjaman();
-  return all || [];
+  return (all || []).filter((row) => {
+    if (!row || !row.status) return false;
+    const s = String(row.status).toLowerCase().trim();
+    return VALID_KELOLA_PEMINJAMAN_STATUSES.has(s);
+  });
 }
 
 function renderContent() {
@@ -684,10 +705,27 @@ export async function mount(root) {
       return;
     }
     if (action === "detail") {
-      modalRow =
+      const selected =
         rows.find((row) => String(row.id || row.idPeminjaman) === String(id)) ||
         null;
+      modalRow = selected;
       refresh();
+      if (selected && !isMockEnabled()) {
+        try {
+          const detail = await getKelolaPeminjamanDetail(selected.idPeminjaman || selected.id);
+          if (detail && modalRow && String(modalRow.id || modalRow.idPeminjaman) === String(id)) {
+            modalRow = {
+              ...modalRow,
+              ...detail,
+              id: modalRow.id,
+              fotoPengambilan: detail.fotoPengambilanUrl || detail.fotoPengambilan || modalRow.fotoPengambilan || null,
+            };
+            refresh();
+          }
+        } catch {
+          /* tetap tampilkan ringkasan jika detail gagal dimuat */
+        }
+      }
       return;
     }
     if (action === "pickup") {
@@ -756,6 +794,7 @@ export async function mount(root) {
       try {
         await updateMockPeminjamanPickup(pickupModal.id, pickupData);
         rows = await loadRows();
+        refreshBadges();
         pickupModal = null;
         feedbackModal = { variant: "approve", title: "Pengambilan Berhasil", description: "Data pengambilan barang berhasil disimpan dan status menjadi Dipinjam." };
       } catch (error) {
@@ -885,6 +924,7 @@ export async function mount(root) {
       try {
         await updateMockPeminjamanStatus(targetId, nextStatus, isApprove ? {} : { alasanPenolakan: rejectReason });
         rows = await loadRows();
+        refreshBadges();
         toastType = "success";
         toastMessage = isApprove
           ? "Pengajuan berhasil disetujui."

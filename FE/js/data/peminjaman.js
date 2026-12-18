@@ -37,10 +37,23 @@ function buatPeminjaman({
   diprosesOleh = null,
   tanggalPengambilan = null,
   fotoPengambilan = null,
+  fotoKondisi = null,
+  kondisiPengembalian = null,
   peminjamCustom = null,
 }) {
   const barang = mockInventaris[indeksInventaris];
   const p = peminjamCustom || peminjam;
+  const sudahDiambil = [
+    STATUS_PEMINJAMAN.DIPINJAM,
+    STATUS_PEMINJAMAN.MENUNGGU_KONFIRMASI_PENGEMBALIAN,
+    STATUS_PEMINJAMAN.DIKEMBALIKAN,
+    STATUS_PEMINJAMAN.TERLAMBAT,
+  ].includes(status);
+  const sudahDikembalikan = status === STATUS_PEMINJAMAN.DIKEMBALIKAN;
+  const resolvedFotoPengambilan = fotoPengambilan ?? (sudahDiambil ? 'assets/img/template-img.png' : null);
+  const resolvedFotoKondisi = fotoKondisi ?? (sudahDikembalikan ? 'assets/img/template-img.png' : null);
+  const resolvedKondisiPengembalian = kondisiPengembalian
+    ?? (kondisiSesudah ? (String(kondisiSesudah).toLowerCase() === 'rusak' ? 'Rusak' : 'Baik') : (sudahDikembalikan ? 'Baik' : null));
   return {
     id: `pinjam-${nomor}`,
     idPeminjaman: nomor,
@@ -76,7 +89,9 @@ function buatPeminjaman({
     waktuTerlambat,
     diprosesOleh,
     tanggalPengambilan,
-    fotoPengambilan,
+    fotoPengambilan: resolvedFotoPengambilan,
+    fotoKondisi: resolvedFotoKondisi,
+    kondisiPengembalian: resolvedKondisiPengembalian,
   };
 }
 
