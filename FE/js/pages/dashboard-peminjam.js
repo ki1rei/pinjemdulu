@@ -4,10 +4,14 @@
  * agar pengerjaan Dashboard PJ tidak bentrok dengan bagian Peminjam.
  */
 
+// ===== IMPORT: mengambil fungsi dari file lain =====
+// Service = penghubung ke BE. Halaman ini tidak memanggil fetch sendiri,
+// tetapi lewat getPeminjaman / getRequestPj / getPengembalian / apiFetch.
 import { getPeminjaman } from '../services/peminjaman.js';
 import { getRequestPj } from '../services/request-pj.js';
 import { getPengembalian } from '../services/pengembalian.js';
 import { isMockEnabled, apiFetch } from '../services/client.js';
+// Konstanta (peran dan nama status) serta helper tampilan (ikon, escapeHtml, badge, dll)
 import { ROLES, STATUS_PEMINJAMAN } from '../lib/constants.js';
 import { formatTanggal } from '../lib/format.js';
 import { renderIcon } from '../ui/icons.js';
@@ -18,27 +22,38 @@ import { renderEmptyState } from '../ui/empty-state.js';
 import { renderContainerLoading } from '../ui/loading-state.js';
 import * as PlaceholderPage from './placeholder.js';
 
+// ===== STATE HALAMAN =====
+// Variabel level modul yang menyimpan keadaan halaman. Saat berubah, halaman digambar ulang.
+// activeTab: tab tabel yang aktif ('peminjaman' atau 'pengembalian')
 let activeTab = 'peminjaman';
 let currentUser = null;
 let isLoading = false;
+// Data hasil ambil dari BE: daftar peminjaman, pengajuan PJ, pengembalian,
+// dan apiDashboardStats (angka kartu dari /api/dashboard)
 let livePeminjaman = [];
 let liveRequestPj = [];
 let livePengembalian = [];
 let apiDashboardStats = null;
+// detailRow: baris yang sedang dibuka di modal detail (null = modal tertutup)
 let detailRow = null;
+// rootElement: elemen tempat halaman tampil. clickHandler disimpan supaya bisa dilepas di unmount()
 let rootElement = null;
 let clickHandler = null;
 
+// Cek apakah user adalah PJ. Dashboard ini khusus peminjam, PJ diarahkan ke placeholder
 function isPjUser(user) {
   return user?.role === ROLES.PENANGGUNG_JAWAB;
 }
 
+// Ubah tanggal ISO (2026-12-10) menjadi format Indonesia; tampil '-' bila kosong
 function formatDateEnOrId(isoStr) {
   if (!isoStr) return '-';
   const formatted = formatTanggal(String(isoStr).slice(0, 10));
   return formatted || '-';
 }
 
+// Ubah status dari BE menjadi label + warna badge.
+// Status dijadikan huruf kecil dulu agar format 'Dipinjam' dan 'sedang_dipinjam' dianggap sama
 function getStatusBadge(status) {
   const normalized = String(status || '').toLowerCase();
   if (normalized === 'menunggu' || normalized === STATUS_PEMINJAMAN.MENUNGGU_KONFIRMASI_PENGEMBALIAN) {
@@ -65,6 +80,8 @@ function getStatusBadge(status) {
   return { label: String(status || '-'), cls: 'bg-zinc-100 text-zinc-700' };
 }
 
+// Hitung angka di kartu. Prioritas: angka dari BE (mencakup seluruh riwayat).
+// Bila tidak ada (mode mock), hitung sendiri dari array dengan filter(...).length
 function computeStats() {
   if (apiDashboardStats) {
     return {
@@ -95,6 +112,8 @@ function computeStats() {
   };
 }
 
+// Ambil 4 peminjaman terbaru (slice(0, 4)) dan rapikan nama field untuk tabel.
+// Tanda || dipakai sebagai nilai cadangan karena bentuk data mock dan data BE sedikit berbeda
 function getPeminjamanTableRows() {
   if (livePeminjaman.length > 0) {
     return livePeminjaman.slice(0, 4).map((row, idx) => ({
@@ -115,6 +134,7 @@ function getPeminjamanTableRows() {
   return [];
 }
 
+// Sama seperti di atas, tetapi untuk tab Pengembalian
 function getPengembalianTableRows() {
   if (livePengembalian.length > 0) {
     return livePengembalian.slice(0, 4).map((row, idx) => ({
@@ -137,6 +157,8 @@ function getPengembalianTableRows() {
   return [];
 }
 
+// Membuat HTML 4 kartu ringkasan (disetujui, ditolak, dikembalikan, terlambat).
+// 'cards' = daftar datanya, .map() mengubah tiap data menjadi satu potongan HTML
 function renderSummaryCards() {
   const stats = computeStats();
   const cards = [
@@ -186,6 +208,7 @@ function renderSummaryCards() {
     .join('');
 }
 
+// Membuat HTML 2 kartu di sisi kanan: Total Peminjaman dan Pengajuan PJ
 function renderRightBannerCards() {
   const stats = computeStats();
   return `
@@ -215,10 +238,14 @@ function renderRightBannerCards() {
   `;
 }
 
+// Membuat HTML tabel (layar lebar) dan daftar kartu (HP) sesuai tab yang aktif.
+// Kolom dan sumber datanya ditentukan oleh activeTab
 function renderTable() {
   const isPengembalian = activeTab === 'pengembalian';
+  // rows = data yang tampil. Sumbernya dipilih sesuai tab aktif
   const rows = isPengembalian ? getPengembalianTableRows() : getPeminjamanTableRows();
 
+  // Judul kolom berbeda untuk tiap tab
   const headers = isPengembalian
     ? ['No', 'Nama Barang', 'Tanggal Mulai', 'Tanggal Selesai', 'Tanggal Dikembalikan', 'Jumlah Unit', 'Status', 'Aksi']
     : ['No', 'Nama Barang', 'Tanggal Diajukan', 'Tanggal Mulai', 'Tanggal Selesai', 'Jumlah Unit', 'Status', 'Aksi'];
@@ -230,6 +257,7 @@ function renderTable() {
     )
     .join('');
 
+  // Isi tabel: tiap data (row) menjadi satu <tr>. Bila kosong tampil ilustrasi 'belum ada data'
   const bodyHtml = rows.length ? rows
     .map((row, index) => {
       const badge = getStatusBadge(row.status);
@@ -280,6 +308,7 @@ function renderTable() {
     })
     .join('') : renderEmptyState({ colspan: 8 });
 
+  // Versi kartu untuk HP, dari data yang sama dengan tabel
   const cardsHtml = rows.length ? rows.map((row, index) => {
       const badge = getStatusBadge(row.status);
       const dates = isPengembalian
@@ -336,6 +365,7 @@ function renderTable() {
       `;
     }).join('') : '<div class="rounded-xl border border-dashed border-slate-200 px-4 py-8 text-center text-sm text-slate-400">Belum ada pengajuan.</div>';
 
+  // Selama data belum datang, tampilkan loading
   if (isLoading) {
     return renderContainerLoading({ message: 'Memuat pengajuan saya...', minHeight: 'min-h-[180px]' });
   }
@@ -357,6 +387,8 @@ function renderTable() {
   `;
 }
 
+// Membuat HTML modal detail. Isinya berbeda untuk peminjaman dan pengembalian,
+// dan menampilkan alasan penolakan bila status ditolak. Mengembalikan '' bila tidak ada baris yang dipilih
 function renderDetailModal() {
   if (!detailRow) return '';
   const isPengembalian = activeTab === 'pengembalian';
@@ -365,6 +397,8 @@ function renderDetailModal() {
   const isDikembalikan = statusKey === 'dikembalikan' || statusKey === 'selesai' || statusKey === STATUS_PEMINJAMAN.DIKEMBALIKAN;
   const isDitolak = statusKey === 'ditolak' || statusKey === STATUS_PEMINJAMAN.DITOLAK;
   const showPickup = !isPengembalian && (statusKey === 'dipinjam' || statusKey === STATUS_PEMINJAMAN.DIPINJAM);
+  // Jumlah hari terlambat untuk tooltip. Catatan: bila BE tidak mengirim waktuTerlambat,
+  // nilai cadangan 3 yang dipakai
   const daysLate = detailRow.waktuTerlambat || 3;
   const dateColumns = isPengembalian
     ? [
@@ -434,6 +468,8 @@ function renderDetailModal() {
   `;
 }
 
+// openDetailModal: buka modal dengan mencari baris dari id yang diklik, lalu tulis HTML-nya ke host modal.
+// closeDetailModal: kosongkan host modal
 // Modal ditempatkan pada host terpisah agar buka/tutup modal tidak perlu
 // membangun ulang seluruh dashboard (yang memicu ulang animasi kartu & tabel).
 function openDetailModal(id) {
@@ -449,6 +485,7 @@ function closeDetailModal() {
   if (host) host.innerHTML = '';
 }
 
+// Merakit seluruh halaman: sapaan, kartu ringkasan, tabel + tab, tautan 'Lihat Semua', dan host modal
 function renderDashboardContent(ctx = {}) {
   const user = ctx.user || currentUser;
   const userName = user?.nama || 'Maitri Sakti';
@@ -526,6 +563,8 @@ function renderDashboardContent(ctx = {}) {
   `;
 }
 
+// ===== SIKLUS HIDUP HALAMAN (dipanggil oleh router) =====
+// 1) render(): hanya membuat HTML awal, belum ada data. User PJ dialihkan ke placeholder
 export function render(ctx = {}) {
   if (isPjUser(ctx.user)) {
     return PlaceholderPage.render({ ...ctx, path: ctx.path || '#/dashboard-peminjam' });
@@ -534,6 +573,8 @@ export function render(ctx = {}) {
   return renderDashboardContent(ctx);
 }
 
+// 2) mount(): dijalankan setelah HTML tampil. Mengambil data dari BE,
+//    menggambar ulang dengan data, lalu memasang event klik
 export async function mount(root, ctx = {}) {
   if (isPjUser(ctx.user)) {
     return PlaceholderPage.mount(root, ctx);
@@ -543,28 +584,34 @@ export async function mount(root, ctx = {}) {
   activeTab = 'peminjaman';
   detailRow = null;
 
+  // Tampilkan kondisi loading dulu sebelum data datang
   isLoading = true;
   if (rootElement) {
     rootElement.innerHTML = renderDashboardContent(ctx);
   }
 
   try {
+    // Promise.all = 4 permintaan dijalankan BERSAMAAN dan ditunggu sampai semuanya selesai
+    // (lebih cepat daripada satu per satu). !isMockEnabled() = hanya panggil BE sungguhan bila bukan mode mock
     const [loans, pjRequests, returns, dashStats] = await Promise.all([
       getPeminjaman(),
       getRequestPj(),
       !isMockEnabled() ? getPengembalian().catch(() => []) : [],
       !isMockEnabled() ? apiFetch('/api/dashboard').catch(() => null) : null,
     ]);
+    // Simpan hasil ke state. Array.isArray = pengaman bila respons bukan array
     livePeminjaman = Array.isArray(loans) ? loans : [];
     liveRequestPj = Array.isArray(pjRequests) ? pjRequests : [];
     livePengembalian = Array.isArray(returns) ? returns : [];
     apiDashboardStats = dashStats;
   } catch {
+    // Bila ada permintaan yang gagal, kosongkan semua supaya halaman tampil kosong, bukan rusak
     livePeminjaman = [];
     liveRequestPj = [];
     livePengembalian = [];
     apiDashboardStats = null;
   } finally {
+    // Blok finally selalu jalan, berhasil maupun gagal, untuk mematikan loading
     isLoading = false;
   }
 
@@ -572,6 +619,8 @@ export async function mount(root, ctx = {}) {
     rootElement.innerHTML = renderDashboardContent(ctx);
   }
 
+  // EVENT DELEGATION: satu listener klik untuk seluruh halaman.
+  // closest('[data-action]') mencari tombol yang diklik berdasarkan atribut data-action di HTML
   clickHandler = (event) => {
     const actionEl = event.target.closest('[data-action]');
     if (!actionEl) {
@@ -582,6 +631,7 @@ export async function mount(root, ctx = {}) {
     }
 
     const action = actionEl.dataset.action;
+    // Ganti tab: ubah activeTab lalu gambar ulang halaman
     if (action === 'switch-tab') {
       const nextTab = actionEl.dataset.tab;
       if (nextTab === 'peminjaman' || nextTab === 'pengembalian') {
@@ -592,19 +642,23 @@ export async function mount(root, ctx = {}) {
       return;
     }
 
+    // Klik ikon info: buka modal detail
     if (action === 'open-detail') {
       openDetailModal(actionEl.dataset.id);
       return;
     }
 
+    // Tombol Tutup atau X: tutup modal
     if (action === 'close-detail') {
       closeDetailModal();
     }
   };
 
+  // Pasang listener klik ke elemen halaman
   root.addEventListener('click', clickHandler);
 }
 
+// 3) unmount(): dipanggil router saat pindah halaman. Melepas listener dan mengosongkan state agar tidak menumpuk
 export function unmount(root) {
   const target = root || rootElement;
   if (target && clickHandler) {

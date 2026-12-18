@@ -171,6 +171,27 @@ function renderSidebarNav(items, currentHash, role = '', idPrefix = 'sidebar', c
       }
 
       // Item tunggal
+      if (item.disabled) {
+        const disabledIcon = item.icon ? renderIcon(item.icon, 'h-6 w-6 text-zinc-400') : '';
+        const reason = item.disabledReason || `${item.label} tidak tersedia untuk peran ini`;
+        return `
+        <li>
+          <button
+            type="button"
+            disabled
+            aria-disabled="true"
+            title="${escapeHtml(reason)}"
+            class="pd-sb-item flex w-full cursor-not-allowed items-center gap-3 rounded-2xl py-3 pl-[18px] pr-3 text-[15px] text-zinc-400 opacity-50"
+          >
+            <span class="inline-flex h-6 w-6 shrink-0 items-center justify-center">
+              ${disabledIcon}
+            </span>
+            <span class="pd-sb-label min-w-0 truncate text-left text-[15.5px] font-medium leading-tight">${escapeHtml(item.label)}</span>
+          </button>
+        </li>
+      `;
+      }
+
       const active = isActivePath(item.href, currentHash);
       const icon = item.icon ? renderIcon(item.icon, active ? 'h-6 w-6 text-primary' : 'h-6 w-6') : '';
 

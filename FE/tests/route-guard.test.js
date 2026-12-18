@@ -118,4 +118,6 @@ test('resolveRoute: dashboard dipisah per peran', () => {
   assert.deepEqual(resolveRoute({ hash: '#/dashboard-pj', user: pj }), { type: 'render', route: 'dashboard-pj' });
   assert.deepEqual(resolveRoute({ hash: '#/dashboard-pj', user: peminjam }), { type: 'redirect', to: '#/dashboard-peminjam' });
   assert.deepEqual(resolveRoute({ hash: '#/dashboard-peminjam', user: pj }), { type: 'redirect', to: '#/dashboard-pj' });
+  assert.deepEqual(resolveRoute({ hash: '#/pengajuan-pj', user: peminjam }), { type: 'render', route: 'pengajuan-pj' });
+  assert.deepEqual(resolveRoute({ hash: '#/pengajuan-pj', user: pj }), { type: 'render', route: 'pengajuan-pj' });
 });
