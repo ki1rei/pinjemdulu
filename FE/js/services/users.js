@@ -32,6 +32,7 @@ export async function getUsers(params = {}) {
     if (params.role && params.role !== 'all') queryParams.set('role', params.role);
     if (params.status && params.status !== 'all') queryParams.set('status', params.status);
     if (params.q) queryParams.set('q', params.q);
+    queryParams.set('limit', params.limit || 100);
     const qs = queryParams.toString() ? `?${queryParams.toString()}` : '';
 
     const res = await apiFetch(`/api/kelola-pengguna${qs}`);

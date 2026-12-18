@@ -7,15 +7,66 @@ import * as store from '../state/store.js';
 import { mockOrganisasi } from '../data/organisasi.js';
 import { mockUsers } from '../data/users.js';
 
+const mockLampiranUrlCache = new Map();
+
+function buildSamplePdfBlob(filename) {
+  const safeName = String(filename || 'lampiran.pdf').replace(/[()\\]/g, '_');
+  const stream = `BT /F1 16 Tf 50 750 Td (Lampiran Surat Rekomendasi PJ) Tj 0 -28 Td /F1 12 Tf (Berkas: ${safeName}) Tj 0 -20 Td (Dokumen contoh mode simulasi PinjemDulu.) Tj ET`;
+  const objects = [
+    '1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n',
+    '2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n',
+    '3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>\nendobj\n',
+    `4 0 obj\n<< /Length ${stream.length} >>\nstream\n${stream}\nendstream\nendobj\n`,
+    '5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n',
+  ];
+  let pdf = '%PDF-1.4\n';
+  const offsets = [0];
+  for (const obj of objects) {
+    offsets.push(pdf.length);
+    pdf += obj;
+  }
+  const xrefPos = pdf.length;
+  pdf += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n`;
+  for (let i = 1; i <= objects.length; i += 1) {
+    pdf += `${String(offsets[i]).padStart(10, '0')} 00000 n \n`;
+  }
+  pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefPos}\n%%EOF`;
+  return new Blob([pdf], { type: 'application/pdf' });
+}
+
+function resolveMockLampiranUrl(item) {
+  if (!item) return null;
+  if (item.lampiranUrl) return item.lampiranUrl;
+  const nama = item.lampiran?.nama || item.lampiran?.name || '';
+  if (!nama) return null;
+  if (/\.(jpg|jpeg|png|webp|gif)$/i.test(nama)) {
+    return 'assets/img/template-img.png';
+  }
+  if (/\.pdf$/i.test(nama)) {
+    if (typeof Blob !== 'undefined' && typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
+      if (!mockLampiranUrlCache.has(nama)) {
+        mockLampiranUrlCache.set(nama, URL.createObjectURL(buildSamplePdfBlob(nama)));
+      }
+      return mockLampiranUrlCache.get(nama);
+    }
+  }
+  return null;
+}
+
+function withMockLampiranUrl(item) {
+  if (!item) return item;
+  const lampiranUrl = resolveMockLampiranUrl(item);
+  return lampiranUrl ? { ...item, lampiranUrl } : { ...item };
+}
+
 export async function getRequestPj() {
   if (isMockEnabled()) {
     await delay(50);
-    return [...mockRequestPj];
+    return mockRequestPj.map(withMockLampiranUrl);
   }
   const user = getCurrentUser();
-  const endpoint = user?.isPj || String(user?.role || '').toLowerCase().includes('jawab') || user?.role === 'admin'
-    ? '/api/kelola-pengajuan-pj'
-    : '/api/pengajuan-pj';
+  const isPj = Boolean(user?.isPj || String(user?.role || '').toLowerCase().includes('jawab') || user?.role === 'admin');
+  const endpoint = isPj ? '/api/kelola-pengajuan-pj?limit=100' : '/api/pengajuan-pj?limit=100';
   const res = await apiFetch(endpoint);
   const list = Array.isArray(res) ? res : res?.data || [];
   return list.map((item) => ({
@@ -90,10 +141,10 @@ export async function getRequestPjSaya(nim) {
     await delay(50);
     return mockRequestPj
       .filter((item) => String(item.pemohon?.nim) === String(nim))
-      .map((item) => ({ ...item }));
+      .map(withMockLampiranUrl);
   }
 
-  const res = await apiFetch('/api/pengajuan-pj');
+  const res = await apiFetch('/api/pengajuan-pj?limit=100');
   const list = Array.isArray(res) ? res : res?.data || [];
   return list.map((item) => ({
     ...item,
@@ -125,9 +176,14 @@ export async function getRequestPjSaya(nim) {
  */
 export async function getRequestPjDetail(id) {
   if (!isMockEnabled()) {
-    return await apiFetch(`/api/pengajuan-pj/${id}`);
+    const cleanId = String(id).replace(/\D/g, '') || id;
+    const user = getCurrentUser();
+    const isPj = Boolean(user?.isPj || String(user?.role || '').toLowerCase().includes('jawab') || user?.role === 'admin');
+    const endpoint = isPj ? `/api/kelola-pengajuan-pj/${cleanId}` : `/api/pengajuan-pj/${cleanId}`;
+    return await apiFetch(endpoint);
   }
-  return mockRequestPj.find((item) => String(item.id) === String(id) || String(item.idRequest) === String(id)) || null;
+  const found = mockRequestPj.find((item) => String(item.id) === String(id) || String(item.idRequest) === String(id)) || null;
+  return withMockLampiranUrl(found);
 }
 
 /**
@@ -163,6 +219,14 @@ export async function createRequestPj({ lampiran, lampiranFile } = {}, sesi = ge
     mockOrganisasi.find((o) => o.namaOrganisasi === pemohon.displayOrganization) ||
     pemohon.organisasi ||
     null;
+  const rawFile = (typeof Blob !== 'undefined' && lampiran instanceof Blob)
+    ? lampiran
+    : (typeof Blob !== 'undefined' && lampiran?.file instanceof Blob ? lampiran.file : (typeof Blob !== 'undefined' && lampiranFile instanceof Blob ? lampiranFile : null));
+  const lampiranNama = lampiran?.name || lampiran?.nama || lampiran?.file?.name || 'lampiran';
+  const uploadedUrl = rawFile && typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function'
+    ? URL.createObjectURL(rawFile)
+    : resolveMockLampiranUrl({ lampiran: { nama: lampiranNama } });
+
   const baru = {
     id: `req-pj-${Date.now().toString(36)}-${mockRequestPj.length + 1}`,
     pemohon,
@@ -170,8 +234,9 @@ export async function createRequestPj({ lampiran, lampiranFile } = {}, sesi = ge
     tanggalPengajuan: new Date().toISOString().slice(0, 19),
     status: STATUS_REQUEST_PJ.MENUNGGU,
     alasan: '',
+    lampiranUrl: uploadedUrl,
     lampiran: {
-      nama: lampiran?.name || lampiran?.nama || lampiran?.file?.name || 'lampiran',
+      nama: lampiranNama,
       ukuran: lampiran?.size || lampiran?.ukuran || lampiran?.file?.size || 0,
     },
   };

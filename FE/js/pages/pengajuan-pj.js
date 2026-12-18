@@ -4,7 +4,8 @@
  * Konfirmasi kirim dan pesan sukses memakai komponen modal bersama
  * (varian 'send' dan 'success') agar animasinya sama dengan halaman lain.
  */
-import { getRequestPjSaya, createRequestPj } from '../services/request-pj.js';
+import { getRequestPjSaya, getRequestPjDetail, createRequestPj } from '../services/request-pj.js';
+import { isMockEnabled } from '../services/client.js';
 import { STATUS_REQUEST_PJ } from '../lib/constants.js';
 import {
   TAB_PENGAJUAN_PJ,
@@ -216,7 +217,10 @@ function renderDetail(row) {
   const statusLabel = TAB_PENGAJUAN_PJ.find((tab) => tab.key === s)?.label || row.status || '—';
   const pemohonNama = row.pemohon?.nama || row.namaPemohon || row.nama || '—';
   const pemohonNim = row.pemohon?.nim || row.nimPemohon || row.nim || '—';
-  const attachment = row.lampiran?.nama || row.lampiran?.name || (row.lampiranUrl ? row.lampiranUrl.split('/').pop() : '') || 'Tidak ada lampiran surat';
+  const rawLampiranName = row.lampiran?.nama || row.lampiran?.name || (row.lampiranUrl ? decodeURIComponent(String(row.lampiranUrl).split('?')[0].split('/').pop() || '') : '') || '';
+  const attachment = rawLampiranName || 'Tidak ada lampiran surat';
+  const isImageAttachment = /\.(jpg|jpeg|png|webp|gif)$/i.test(rawLampiranName || String(row.lampiranUrl || '').split('?')[0]);
+  const attachmentIcon = isImageAttachment ? 'FileImage' : 'FileText';
   return `
     <div class="pd-fade-in fixed inset-0 z-[9999] flex items-center justify-center bg-slate-950/40 backdrop-blur-sm p-4" data-modal-overlay>
       <section role="dialog" aria-modal="true" aria-labelledby="pj-detail-title" class="pd-pop-in max-h-[90dvh] w-full max-w-4xl overflow-y-auto rounded-2xl bg-white p-6 shadow-xl sm:p-8">
@@ -239,13 +243,20 @@ function renderDetail(row) {
           ${ditolak ? `<div><p class="mb-2 text-base font-semibold text-slate-900">Alasan Penolakan</p><div class="rounded-2xl border border-slate-100 bg-white px-5 py-4 text-base font-medium text-slate-700 whitespace-pre-line">${escapeHtml(row.alasanPenolakan || 'Pengajuan ditolak oleh pengelola.')}</div></div>` : ''}
           <div>
             <p class="mb-2 text-base font-semibold text-slate-900">Lampiran Surat</p>
-            <div class="flex min-h-[62px] items-center gap-3 overflow-hidden rounded-2xl border border-slate-100 bg-white px-5 py-4">
-              <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-slate-50 text-slate-400">${renderIcon('FileImage', 'h-5 w-5')}</span>
-              ${row.lampiranUrl
-                ? `<a href="${escapeHtml(row.lampiranUrl)}" target="_blank" rel="noopener noreferrer" class="break-words text-base font-medium text-primary hover:underline">${escapeHtml(attachment)}</a>`
-                : `<span class="break-words text-base font-medium text-slate-800">${escapeHtml(attachment)}</span>`
-              }
-            </div>
+            ${row.lampiranUrl
+              ? `<a href="${escapeHtml(row.lampiranUrl)}" target="_blank" rel="noopener noreferrer" class="group flex min-h-[62px] items-center justify-between gap-3 overflow-hidden rounded-2xl border border-slate-200 bg-white px-5 py-4 transition-colors hover:border-primary/40 hover:bg-slate-50">
+                  <span class="flex min-w-0 items-center gap-3">
+                    <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-slate-50 text-slate-500 group-hover:bg-primary/10 group-hover:text-primary">${renderIcon(attachmentIcon, 'h-5 w-5')}</span>
+                    <span class="truncate text-base font-medium text-primary group-hover:underline">${escapeHtml(attachment)}</span>
+                  </span>
+                  <span class="inline-flex shrink-0 items-center gap-1.5 text-xs font-semibold text-primary"><span>Buka</span>${renderIcon('ExternalLink', 'h-4 w-4')}</span>
+                </a>
+                ${isImageAttachment ? `<a href="${escapeHtml(row.lampiranUrl)}" target="_blank" rel="noopener noreferrer" class="mt-3 block overflow-hidden rounded-2xl border border-slate-100 bg-slate-50 p-2"><img src="${escapeHtml(row.lampiranUrl)}" alt="${escapeHtml(attachment)}" class="mx-auto max-h-64 rounded-xl object-contain" /></a>` : ''}`
+              : `<div class="flex min-h-[62px] items-center gap-3 overflow-hidden rounded-2xl border border-slate-100 bg-white px-5 py-4">
+                  <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-slate-50 text-slate-400">${renderIcon(attachmentIcon, 'h-5 w-5')}</span>
+                  <span class="break-words text-base font-medium text-slate-800">${escapeHtml(attachment)}</span>
+                </div>`
+            }
           </div>
         </div>
 
@@ -455,7 +466,7 @@ export async function mount(root, ctx = {}) {
   }
   renderTableContent();
 
-  onClickHandler = (event) => {
+  onClickHandler = async (event) => {
     const tabButton = event.target.closest('[data-tab]');
     if (tabButton) {
       activeTab = tabButton.dataset.tab;
@@ -473,8 +484,21 @@ export async function mount(root, ctx = {}) {
     }
     const detailButton = event.target.closest('[data-detail]');
     if (detailButton) {
-      const row = rows.find((item) => String(item.id) === detailButton.dataset.detail);
-      if (row) showDialog({ type: 'detail', row }, detailButton);
+      const targetId = detailButton.dataset.detail;
+      const row = rows.find((item) => String(item.id) === targetId);
+      if (row) {
+        showDialog({ type: 'detail', row }, detailButton);
+        if (!isMockEnabled() && !row.lampiranUrl) {
+          try {
+            const detail = await getRequestPjDetail(row.idRequest || row.id);
+            if (detail && dialog?.type === 'detail' && String(dialog.row?.id) === String(row.id)) {
+              showDialog({ type: 'detail', row: { ...dialog.row, ...detail, id: dialog.row.id } });
+            }
+          } catch {
+            /* tetap tampilkan ringkasan jika detail gagal dimuat */
+          }
+        }
+      }
       return;
     }
     const action = event.target.closest('[data-action]')?.dataset?.action;

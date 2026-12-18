@@ -1,6 +1,13 @@
 import { markNotificationsRead } from '../lib/navigation.js';
 /** Halaman Pengelolaan > Kelola Pengembalian. */
-import { getKelolaPengembalian, updateMockPengembalianStatus } from '../services/pengembalian.js';
+import {
+  getKelolaPengembalian,
+  getKelolaPengembalianDetail,
+  updateMockPengembalianStatus,
+} from '../services/pengembalian.js';
+import { getKelolaPeminjamanDetail } from '../services/peminjaman.js';
+import { isMockEnabled } from '../services/client.js';
+import { refreshBadges } from '../services/badge.js';
 import { STATUS_PEMINJAMAN } from '../lib/constants.js';
 import { formatTanggal } from '../lib/format.js';
 import { renderIcon } from '../ui/icons.js';
@@ -552,8 +559,8 @@ function renderModal() {
 
           ${isDikembalikan ? `<div class="flex items-center justify-between gap-6"><p class="text-base font-semibold text-slate-900">Diproses Oleh</p><p class="text-base font-medium text-slate-800">${escapeHtml(row.diprosesOleh || row.namaPeminjam || name)}</p></div>` : ''}
           ${isDikembalikan && row.kondisiPengembalian ? `<div class="flex items-center justify-between gap-6"><p class="text-base font-semibold text-slate-900">Kondisi Barang Saat Dikembalikan</p><span class="rounded-lg px-3 py-1.5 text-sm font-medium ${String(row.kondisiPengembalian).toLowerCase() === 'rusak' ? 'bg-rose-100 text-rose-700' : 'bg-emerald-50 text-emerald-700'}">${escapeHtml(row.kondisiPengembalian)}</span></div>` : ''}
-          <div><p class="mb-2 text-base font-semibold text-slate-900">Foto Barang Saat Diambil</p>${row.fotoPengambilan ? `<img src="${escapeHtml(row.fotoPengambilan)}" alt="Foto barang saat diambil" class="max-h-56 rounded-xl object-contain">` : `<p class="rounded-xl bg-slate-50 px-4 py-3 text-sm text-slate-500">Foto pengambilan belum tersedia.</p>`}</div>
-          ${isDikembalikan ? `<div><p class="mb-2 text-base font-semibold text-slate-900">Foto Barang Saat Dikembalikan</p>${row.fotoKondisi ? `<img src="${escapeHtml(row.fotoKondisi)}" alt="Foto barang saat dikembalikan" class="max-h-56 rounded-xl object-contain">` : `<p class="rounded-xl bg-slate-50 px-4 py-3 text-sm text-slate-500">Foto pengembalian belum tersedia.</p>`}</div>` : ''}
+          <div><p class="mb-2 text-base font-semibold text-slate-900">Foto Barang Saat Diambil</p>${row.fotoPengambilan ? `<a href="${escapeHtml(row.fotoPengambilan)}" target="_blank" rel="noopener noreferrer" title="Buka foto di tab baru" class="inline-block overflow-hidden rounded-xl border border-slate-100 bg-slate-50 p-1.5 transition hover:border-primary/40"><img src="${escapeHtml(row.fotoPengambilan)}" alt="Foto barang saat diambil" class="max-h-56 rounded-lg object-contain"></a>` : `<p class="rounded-xl bg-slate-50 px-4 py-3 text-sm text-slate-500">Foto pengambilan belum tersedia.</p>`}</div>
+          ${isDikembalikan ? `<div><p class="mb-2 text-base font-semibold text-slate-900">Foto Barang Saat Dikembalikan</p>${row.fotoKondisi ? `<a href="${escapeHtml(row.fotoKondisi)}" target="_blank" rel="noopener noreferrer" title="Buka foto di tab baru" class="inline-block overflow-hidden rounded-xl border border-slate-100 bg-slate-50 p-1.5 transition hover:border-primary/40"><img src="${escapeHtml(row.fotoKondisi)}" alt="Foto barang saat dikembalikan" class="max-h-56 rounded-lg object-contain"></a>` : `<p class="rounded-xl bg-slate-50 px-4 py-3 text-sm text-slate-500">Foto pengembalian belum tersedia.</p>`}</div>` : ''}
           ${String(row.status).toLowerCase() === 'ditolak' ? `<div><p class="mb-2 text-base font-semibold text-slate-900">Alasan Penolakan</p><div class="rounded-2xl border border-slate-100 bg-white px-5 py-4 text-base font-medium text-slate-700">${escapeHtml(row.alasanPenolakan || 'Pengembalian ditolak oleh pengelola.')}</div></div>` : ''}
           <div><p class="mb-2 text-base font-semibold text-slate-900">Keperluan Peminjaman Barang</p><div class="rounded-2xl border border-slate-100 bg-white px-5 py-4 text-base font-medium text-slate-800">${escapeHtml(row.keperluan || 'Seminar BEM')}</div></div>
           ${isDikembalikan ? `<div><p class="mb-2 text-base font-semibold text-slate-900">Sanksi</p><div class="space-y-1.5 rounded-2xl border border-slate-100 bg-slate-50/60 px-5 py-4 text-sm leading-relaxed text-slate-700"><p class="font-semibold text-slate-900">Sanksi Keterlambatan dan Kehilangan Barang</p><p><strong>- Keterlambatan:</strong> Peminjam dapat dikenakan pembatasan peminjaman sementara.</p><p><strong>- Kehilangan:</strong> Peminjam wajib mengganti barang dengan barang serupa atau sesuai ketentuan pengelola.</p>${row.sanksi ? `<p><strong>Catatan:</strong> ${escapeHtml(row.sanksi)}</p>` : ''}</div></div>` : ''}
@@ -948,9 +955,33 @@ export async function mount(root) {
     }
 
     if (action === 'detail') {
-      modalRow = rows.find((row) => String(row.id || row.idPeminjaman) === String(id)) || null;
+      const selected = rows.find((row) => String(row.id || row.idPeminjaman) === String(id)) || null;
+      modalRow = selected;
       activeDialog = 'detail';
       refresh();
+      if (selected && !isMockEnabled()) {
+        try {
+          const detail = selected.idPengembalian
+            ? await getKelolaPengembalianDetail(selected.idPengembalian)
+            : (selected.idPeminjaman ? await getKelolaPeminjamanDetail(selected.idPeminjaman) : null);
+          if (detail && modalRow && activeDialog === 'detail' && String(modalRow.id || modalRow.idPeminjaman) === String(id)) {
+            modalRow = {
+              ...modalRow,
+              ...detail,
+              id: modalRow.id,
+              fotoPengambilan: detail.fotoPengambilanUrl || detail.fotoPengambilan || modalRow.fotoPengambilan || null,
+              fotoKondisi: detail.fotoKondisiUrl || detail.fotoKondisi || modalRow.fotoKondisi || null,
+              kondisiPengembalian: detail.kondisiKembali || detail.kondisiPengembalian || modalRow.kondisiPengembalian || null,
+              sanksi: detail.sanksi ?? modalRow.sanksi ?? null,
+              alasanPenolakan: detail.alasanPenolakan ?? modalRow.alasanPenolakan ?? null,
+              diprosesOleh: detail.namaPemroses || detail.diprosesOleh || modalRow.diprosesOleh || null,
+            };
+            refresh();
+          }
+        } catch {
+          /* tetap tampilkan ringkasan jika detail gagal dimuat */
+        }
+      }
       return;
     }
 
@@ -1104,7 +1135,11 @@ export async function mount(root) {
       formData.sanksi = sanksi || '';
       if (kondisi) formData.kondisiPengembalian = kondisi;
       returnFormValidationCount += 1;
-      if (!formData.tanggalPengembalian || !formData.sanksi.trim()) { refresh(); return; }
+      if (!isMockEnabled() && !formData.fotoKondisi) {
+        formData.fotoError = 'Foto kondisi barang wajib diunggah.';
+      }
+      if (!formData.tanggalPengembalian || !formData.sanksi.trim() || (!isMockEnabled() && !formData.fotoKondisi)) { refresh(); return; }
+      formData.fotoError = '';
       returnFormValidationCount = 0;
       activeDialog = 'confirm-submit-form';
       refresh();
@@ -1149,6 +1184,7 @@ export async function mount(root) {
           }
         );
         rows = await loadRows();
+        refreshBadges();
         activeDialog = 'success-approve';
       } catch (error) {
         showToast('error', error?.message || 'Gagal menyetujui pengembalian.');
@@ -1225,6 +1261,7 @@ export async function mount(root) {
           }
         );
         rows = await loadRows();
+        refreshBadges();
         activeDialog = 'success-reject';
       } catch (error) {
         showToast('error', error?.message || 'Gagal menolak pengembalian.');

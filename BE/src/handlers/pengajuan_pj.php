@@ -7,12 +7,12 @@ declare(strict_types=1);
 
 const STATUS_REQUEST_PJ = ['Menunggu', 'Disetujui', 'Ditolak'];
 
-const KOLOM_REQ_PJ = 'id_request, nim_pemohon, nama_pemohon, oki_pemohon, logo_path, tanggal_request, status,
+const KOLOM_REQ_PJ = 'id_request, nim_pemohon, nama_pemohon, oki_pemohon, logo_path, lampiran_path, tanggal_request, status,
     alasan_penolakan, nama_pemroses, tanggal_diproses';
 
 function req_pj_map(array $r): array
 {
-    return urlkan($r, ['logo_path' => 'logo_url']);
+    return urlkan($r, ['logo_path' => 'logo_url', 'lampiran_path' => 'lampiran_url']);
 }
 
 function req_pj_detail_map(array $r): array
