@@ -1,5 +1,5 @@
 import { mockRequestPj } from '../data/request-pj.js';
-import { STATUS_REQUEST_PJ } from '../lib/constants.js';
+import { ROLES, STATUS_REQUEST_PJ } from '../lib/constants.js';
 import { isMockEnabled, apiFetch, delay } from './client.js';
 import { validateLampiran } from '../lib/pengajuan-pj.js';
 import { getCurrentUser } from '../state/session.js';
@@ -212,6 +212,10 @@ export async function createRequestPj({ lampiran, lampiranFile } = {}, sesi = ge
   // Sesi hanya menyimpan data ringkas; profil lengkap (organisasi) diambil dari data pengguna.
   const pemohon = sesi ? mockUsers.find((u) => String(u.nim) === String(sesi.nim)) || sesi : null;
   if (!pemohon) throw buatGalat(401, 'UNAUTHORIZED', 'Anda harus masuk (login) terlebih dahulu.');
+  const roleLower = String(pemohon.role || '').trim().toLowerCase();
+  if (pemohon.isPj || pemohon.role === ROLES.PENANGGUNG_JAWAB || roleLower === 'penanggung jawab' || roleLower === 'penanggung_jawab') {
+    throw buatGalat(403, 'HANYA_PEMINJAM', 'Fitur ini hanya untuk role Peminjam.');
+  }
   const pesan = validateLampiran(lampiran);
   if (pesan) throw buatGalat(422, 'VALIDASI_GAGAL', pesan, { lampiran: pesan });
 

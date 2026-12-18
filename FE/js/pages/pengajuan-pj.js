@@ -6,6 +6,8 @@
  */
 import { getRequestPjSaya, getRequestPjDetail, createRequestPj } from '../services/request-pj.js';
 import { isMockEnabled } from '../services/client.js';
+import { isPenanggungJawab } from '../lib/route-guard.js';
+import { getCurrentUser } from '../state/session.js';
 import { STATUS_REQUEST_PJ } from '../lib/constants.js';
 import {
   TAB_PENGAJUAN_PJ,
@@ -194,6 +196,19 @@ function renderTableContent() {
   if (tabs) tabs.innerHTML = renderTabs();
   const title = rootElement?.querySelector('[data-list-title]');
   if (title) title.textContent = `List Pengajuan ${tabLabel()}`;
+  const openFormBtn = rootElement?.querySelector('[data-action="open-form"]');
+  if (openFormBtn) {
+    const disabledForPj = isPenanggungJawab(user || getCurrentUser());
+    openFormBtn.disabled = disabledForPj;
+    openFormBtn.setAttribute('aria-disabled', disabledForPj ? 'true' : 'false');
+    if (disabledForPj) {
+      openFormBtn.setAttribute('title', 'Akun Anda sudah berstatus Penanggung Jawab');
+      openFormBtn.classList.add('cursor-not-allowed', 'opacity-50');
+    } else {
+      openFormBtn.removeAttribute('title');
+      openFormBtn.classList.remove('cursor-not-allowed', 'opacity-50');
+    }
+  }
 }
 
 function renderFileChip(nama) {
@@ -402,6 +417,7 @@ async function confirmSend() {
 }
 
 export function render() {
+  const disabledForPj = isPenanggungJawab(user || getCurrentUser());
   return `
     <section class="pd-page-in w-full px-5 pb-8 pt-8 sm:px-6 lg:px-7">
       <div class="mb-9">
@@ -419,7 +435,8 @@ export function render() {
           <button
             type="button"
             data-action="open-form"
-            class="${buttonClass({ variant: 'default', size: 'default', className: 'h-11 rounded-full px-5 gap-1.5 button-hover-soft-primary active:scale-95' })}"
+            ${disabledForPj ? 'disabled aria-disabled="true" title="Akun Anda sudah berstatus Penanggung Jawab"' : 'aria-disabled="false"'}
+            class="${buttonClass({ variant: 'default', size: 'default', className: `h-11 rounded-full px-5 gap-1.5 ${disabledForPj ? 'cursor-not-allowed opacity-50' : 'button-hover-soft-primary active:scale-95'}` })}"
           >
             ${renderIcon('Plus', 'h-4 w-4')}
             <span>Tambah Pengajuan</span>
@@ -503,6 +520,7 @@ export async function mount(root, ctx = {}) {
     }
     const action = event.target.closest('[data-action]')?.dataset?.action;
     if (action === 'open-form') {
+      if (isPenanggungJawab(user || getCurrentUser())) return;
       showDialog({ type: 'form', file: null, error: '' }, event.target.closest('[data-action]'));
       return;
     }
