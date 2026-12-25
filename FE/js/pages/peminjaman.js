@@ -4,8 +4,9 @@ import { markNotificationsRead } from '../lib/navigation.js';
  * Menampilkan transaksi peminjaman milik pengguna yang sedang login.
  * Sumber data saat ini masih menggunakan service mock frontend.
  */
-import { getPeminjaman } from '../services/peminjaman.js';
+import { getPeminjaman, getPeminjamanDetail } from '../services/peminjaman.js';
 import { ajukanPengembalian } from '../services/pengembalian.js';
+import { isMockEnabled } from '../services/client.js';
 import { getRowActions } from '../lib/peminjaman-aksi.js';
 import { STATUS_PEMINJAMAN, LABEL_STATUS_PEMINJAMAN } from '../lib/constants.js';
 import { formatTanggal } from '../lib/format.js';
@@ -17,6 +18,7 @@ import { renderModal } from '../ui/modal.js';
 import { renderOrganisasiLogo } from '../ui/organisasi-badge.js';
 import { renderEmptyState } from '../ui/empty-state.js';
 import { renderTableLoadingRow, renderContainerLoading } from '../ui/loading-state.js';
+import { renderMediaPreviewCard } from '../ui/media-preview.js';
 
 const TABS = [
   { key: 'diajukan', label: 'Diajukan', statuses: [STATUS_PEMINJAMAN.DIAJUKAN, 'diajukan'] },
@@ -293,6 +295,7 @@ function renderDetail(row) {
   const org = item.namaOrganisasi || row.namaOrganisasi || '—';
   const ditolak = getTabForStatus(row.status) === 'ditolak' || String(row.status).toLowerCase() === 'ditolak';
   const showPickup = activeTab === 'dipinjam' && isDipinjamAtauTerlambat(row.status);
+  const pickupPhotoUrl = row.fotoPengambilanUrl || row.fotoPengambilan || '';
   const dateColumns = [
     { label: 'Tanggal Pengajuan', value: dateOnly(row.tanggalPengajuan || row.createdAt) },
     { label: 'Tanggal Mulai', value: dateOnly(row.startDate || row.mulai || row.tanggalMulai) },
@@ -323,6 +326,7 @@ function renderDetail(row) {
           <div class="flex items-center justify-between gap-6"><p class="text-base font-semibold text-slate-900">Status</p><div>${renderStatusChip({ status: row.status })}</div></div>
           ${ditolak ? `<div><p class="mb-2 text-base font-semibold text-slate-900">Alasan Ditolak</p><div class="rounded-2xl border border-slate-100 bg-white px-5 py-4 text-base font-medium text-slate-700">${escapeHtml(row.alasanPenolakan || 'Peminjaman tidak dapat diproses karena alasan operasional')}</div></div>` : ''}
           <div><p class="mb-2 text-base font-semibold text-slate-900">Keperluan Peminjaman Barang</p><div class="rounded-2xl border border-slate-100 bg-white px-5 py-4 text-base font-medium text-slate-800">${escapeHtml(row.keperluan || '—')}</div></div>
+          ${(showPickup || pickupPhotoUrl) ? `<div><p class="mb-2 text-base font-semibold text-slate-900">Foto Barang Saat Diambil</p>${renderMediaPreviewCard({ url: pickupPhotoUrl, type: 'image/jpeg', title: 'Foto Barang Saat Diambil', defaultLabel: 'Foto Barang Saat Diambil', emptyMessage: 'Foto pengambilan belum tersedia.' })}</div>` : ''}
         </div>
         <div class="mt-6 flex justify-end">
           <button type="button" data-close-detail data-autofocus class="rounded-xl bg-primary px-5 py-3 text-sm font-semibold text-primary-foreground transition-colors button-hover-soft-neutral active:scale-95">Tutup</button>
@@ -475,7 +479,7 @@ export async function mount(root, ctx = {}) {
   }
   renderTableContent();
 
-  onClickHandler = (event) => {
+  onClickHandler = async (event) => {
     const tabButton = event.target.closest('[data-tab]');
     if (tabButton) {
       activeTab = tabButton.dataset.tab;
@@ -505,8 +509,28 @@ export async function mount(root, ctx = {}) {
     }
     const detailButton = event.target.closest('[data-detail]');
     if (detailButton) {
-      const row = pageRows.find((item) => String(item.id || item.idPeminjaman) === detailButton.dataset.detail);
-      if (row) showDialog({ type: 'detail', row }, detailButton);
+      const targetId = detailButton.dataset.detail;
+      const row = pageRows.find((item) => String(item.id || item.idPeminjaman) === targetId);
+      if (row) {
+        showDialog({ type: 'detail', row }, detailButton);
+        if (!isMockEnabled() && !(row.fotoPengambilan || row.fotoPengambilanUrl) && isDipinjamAtauTerlambat(row.status)) {
+          try {
+            const detail = await getPeminjamanDetail(row.idPeminjaman || row.id);
+            if (detail && dialog?.type === 'detail' && String(dialog.row?.id || dialog.row?.idPeminjaman) === String(row.id || row.idPeminjaman)) {
+              showDialog({
+                type: 'detail',
+                row: {
+                  ...dialog.row,
+                  ...detail,
+                  fotoPengambilan: detail.fotoPengambilanUrl || detail.fotoPengambilan || dialog.row.fotoPengambilan || null,
+                },
+              });
+            }
+          } catch {
+            /* tetap tampilkan ringkasan jika detail gagal dimuat */
+          }
+        }
+      }
       return;
     }
     const actionBtn = event.target.closest('[data-action]');
