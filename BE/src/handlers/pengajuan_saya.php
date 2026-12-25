@@ -20,13 +20,20 @@ const KOLOM_KEMBALI = 'id_pengembalian, id_peminjaman, nim_peminjam, nama_peminj
     alasan_penolakan, nama_pemroses, foto_kondisi_path,
     (SELECT foto_pengambilan_path FROM peminjaman p WHERE p.id_peminjaman = v_pengembalian_detail.id_peminjaman) AS foto_pengambilan_path';
 
+const MAP_PINJAM_URL = [
+    'logo_pemilik' => 'logo_pemilik_url',
+    'logo_peminjam' => 'logo_peminjam_url',
+    'foto_pengambilan_path' => 'foto_pengambilan_url',
+];
+
+const MAP_KEMBALI_URL = [
+    'foto_pengambilan_path' => 'foto_pengambilan_url',
+    'foto_kondisi_path' => 'foto_kondisi_url',
+];
+
 function pinjam_map(array $r): array
 {
-    return urlkan($r, [
-        'logo_pemilik' => 'logo_pemilik_url',
-        'logo_peminjam' => 'logo_peminjam_url',
-        'foto_pengambilan_path' => 'foto_pengambilan_url',
-    ]);
+    return urlkan($r, MAP_PINJAM_URL);
 }
 
 /** Data pengembalian sebuah peminjaman (termasuk baris 'Terlambat' virtual), atau null. */
@@ -65,7 +72,7 @@ function h_saya_peminjaman_list(array $p): void
     }
     filter_cari($w, ['nama_barang', 'oki_pemilik']);
     filter_rentang($w, 'tgl_mulai', 'tgl_selesai');
-    list_out(paginate(KOLOM_PINJAM, 'v_peminjaman_detail', $w, 'created_at DESC, id_peminjaman DESC'), 'pinjam_map');
+    list_out_urlkan(paginate(KOLOM_PINJAM, 'v_peminjaman_detail', $w, 'created_at DESC, id_peminjaman DESC'), MAP_PINJAM_URL);
 }
 
 function h_saya_peminjaman_detail(array $p): void
@@ -111,12 +118,9 @@ function h_saya_pengembalian_list(array $p): void
     }
     filter_cari($w, ['nama_barang', 'oki_pemilik']);
     filter_rentang($w, 'tgl_mulai', 'tgl_selesai');
-    list_out(
+    list_out_urlkan(
         paginate(KOLOM_KEMBALI, 'v_pengembalian_detail', $w, 'COALESCE(tanggal_diajukan, tgl_selesai) DESC, id_peminjaman DESC'),
-        fn(array $r): array => urlkan($r, [
-            'foto_pengambilan_path' => 'foto_pengambilan_url',
-            'foto_kondisi_path' => 'foto_kondisi_url',
-        ])
+        MAP_KEMBALI_URL
     );
 }
 
@@ -124,13 +128,15 @@ function h_saya_pengembalian_detail(array $p): void
 {
     $u = me();
     $r = ambil_atau_404(
-        'SELECT * FROM v_pengembalian_detail v
+        'SELECT v.*, p.foto_pengambilan_path
+         FROM v_pengembalian_detail v
+         JOIN peminjaman p ON p.id_peminjaman = v.id_peminjaman
          WHERE v.id_pengembalian = :id AND v.nim_peminjam = :nim
-           AND EXISTS (SELECT 1 FROM peminjaman pm WHERE pm.id_peminjaman = v.id_peminjaman AND pm.id_organisasi_peminjam = :org)',
+           AND p.id_organisasi_peminjam = :org',
         ['id' => path_id($p), 'nim' => $u['nim'], 'org' => (int) $u['id_organisasi']],
         'Pengembalian tidak ditemukan'
     );
-    json_out(camelize(urlize($r, 'foto_kondisi_path', 'foto_kondisi_url')));
+    json_out(camelize(urlkan($r, MAP_KEMBALI_URL)));
 }
 
 /** POST /api/pengajuan-saya/pengembalian/{id}/ajukan-ulang : Ajukan Kembali setelah ditolak PJ. */
