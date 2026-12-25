@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { formatNomorWa, formatWaDisplay } from '../js/pages/kelola-pengguna.js';
+import { formatNomorWa, formatWaDisplay, isRpMenunggu, renderRpActions } from '../js/pages/kelola-pengguna.js';
+import { prosesRequestPassword, konfirmasiRequestPassword, getRequestPasswordList } from '../js/services/users.js';
+import { setMockEnabled } from '../js/services/client.js';
+import { mockRequestPasswords } from '../js/data/users.js';
 
 test('formatNomorWa: memformat digit telepon dengan pemisah strip', () => {
   assert.equal(formatNomorWa(''), '');
@@ -46,4 +49,35 @@ test('NIM digit counter formatting helper', () => {
   assert.deepEqual(formatCounter(''), { text: '0/12', isComplete: false });
   assert.deepEqual(formatCounter('6554433'), { text: '7/12', isComplete: false });
   assert.deepEqual(formatCounter('254107020164'), { text: '12/12', isComplete: true });
+});
+
+test('request-password: proses tanpa konfirmasi tetap berstatus Menunggu dan menampilkan tombol Setujui', async () => {
+  const prevWindow = globalThis.window;
+  globalThis.window = {
+    location: { origin: 'http://localhost:5173', pathname: '/' },
+  };
+  setMockEnabled(true);
+  const target = mockRequestPasswords.find((r) => r.status === 'Menunggu');
+  assert.ok(target, 'harus ada mock request Menunggu');
+  const prevStatus = target.status;
+
+  try {
+    await prosesRequestPassword(target.idRequestPassword);
+    const listAfterProses = await getRequestPasswordList({ page: 1, limit: 50 });
+    const rowAfterProses = listAfterProses.data.find((r) => r.idRequestPassword === target.idRequestPassword);
+    assert.equal(rowAfterProses.status, 'Menunggu');
+    assert.equal(isRpMenunggu(rowAfterProses), true);
+    assert.match(renderRpActions(rowAfterProses), /data-action="rp-start-approve"/);
+
+    await konfirmasiRequestPassword(target.idRequestPassword, 'Pesan terkirim');
+    const listAfterConfirm = await getRequestPasswordList({ page: 1, limit: 50 });
+    const rowAfterConfirm = listAfterConfirm.data.find((r) => r.idRequestPassword === target.idRequestPassword);
+    assert.equal(rowAfterConfirm.status, 'Dikonfirmasi');
+    assert.equal(isRpMenunggu(rowAfterConfirm), false);
+    assert.match(renderRpActions(rowAfterConfirm), /data-action="rp-view-detail"/);
+  } finally {
+    target.status = prevStatus;
+    globalThis.window = prevWindow;
+    setMockEnabled(null);
+  }
 });
