@@ -20,6 +20,7 @@ import { renderOrganisasiLogo } from '../ui/organisasi-badge.js';
 import { renderStatusChip } from '../ui/status-chip.js';
 import { renderEmptyState } from '../ui/empty-state.js';
 import { renderContainerLoading } from '../ui/loading-state.js';
+import { renderMediaPreviewCard } from '../ui/media-preview.js';
 import * as PlaceholderPage from './placeholder.js';
 
 // ===== STATE HALAMAN =====
@@ -129,6 +130,7 @@ function getPeminjamanTableRows() {
       status: row.status,
       keperluan: row.keperluan || '—',
       alasanPenolakan: row.alasanPenolakan || null,
+      fotoPengambilan: row.fotoPengambilanUrl || row.fotoPengambilan || null,
     }));
   }
   return [];
@@ -152,6 +154,8 @@ function getPengembalianTableRows() {
       status: row.status,
       keperluan: row.keperluan || '—',
       alasanPenolakan: row.alasanPenolakan || null,
+      fotoPengambilan: row.fotoPengambilanUrl || row.fotoPengambilan || null,
+      fotoKondisi: row.fotoKondisiUrl || row.fotoKondisi || null,
     }));
   }
   return [];
@@ -458,6 +462,8 @@ function renderDetailModal() {
           ${isPengembalian && (isDikembalikan || isTerlambat) && detailRow.diprosesOleh ? `<div class="flex items-center justify-between gap-6"><p class="text-base font-semibold text-slate-900">Diproses Oleh</p><p class="text-base font-medium text-slate-800">${escapeHtml(detailRow.diprosesOleh)}</p></div>` : ''}
           ${isDitolak ? `<div><p class="mb-2 text-base font-semibold text-slate-900">${isPengembalian ? 'Alasan Penolakan' : 'Alasan Ditolak'}</p><div class="rounded-2xl border border-slate-100 bg-white px-5 py-4 text-base font-medium text-slate-700">${escapeHtml(detailRow.alasanPenolakan || (isPengembalian ? 'Pengembalian ditolak oleh pengelola.' : 'Peminjaman tidak dapat diproses karena alasan operasional'))}</div></div>` : ''}
           <div><p class="mb-2 text-base font-semibold text-slate-900">Keperluan Peminjaman Barang</p><div class="rounded-2xl border border-slate-100 bg-white px-5 py-4 text-base font-medium text-slate-800">${escapeHtml(detailRow.keperluan || '—')}</div></div>
+          ${(showPickup || isPengembalian || detailRow.fotoPengambilan) ? `<div><p class="mb-2 text-base font-semibold text-slate-900">Foto Barang Saat Diambil</p>${renderMediaPreviewCard({ url: detailRow.fotoPengambilan, type: 'image/jpeg', title: 'Foto Barang Saat Diambil', defaultLabel: 'Foto Barang Saat Diambil', emptyMessage: 'Foto pengambilan belum tersedia.' })}</div>` : ''}
+          ${isPengembalian && (isDikembalikan || detailRow.fotoKondisi) ? `<div><p class="mb-2 text-base font-semibold text-slate-900">Foto Kondisi Barang Saat Dikembalikan</p>${renderMediaPreviewCard({ url: detailRow.fotoKondisi, type: 'image/jpeg', title: 'Foto Kondisi Barang Saat Dikembalikan', defaultLabel: 'Foto Kondisi Barang', emptyMessage: 'Foto pengembalian belum tersedia.' })}</div>` : ''}
         </div>
 
         <div class="mt-6 flex justify-end">
