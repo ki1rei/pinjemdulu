@@ -26,6 +26,9 @@ import { compressImageToDataUrl } from "./kelola-inventaris-form.js";
 import { renderOrganisasiLogo } from "../ui/organisasi-badge.js";
 import { renderEmptyState } from "../ui/empty-state.js";
 import { renderContainerLoading, renderTableLoadingRow } from "../ui/loading-state.js";
+import { mountFileDropZones, unmountFileDropZones } from "../ui/file-drop.js";
+import { renderMediaPreviewCard, renderUploadPreviewBar } from "../ui/media-preview.js";
+import { sanitizeMediaUrl } from "../lib/pengajuan-pj.js";
 
 const OKI_LIST = [
   "BEM",
@@ -59,7 +62,7 @@ let rejectReason = "";
 let rejectReasonError = "";
 let rejectReasonValidationCount = 0;
 let pickupModal = null;
-let pickupData = { tanggalPengambilan: "", fotoPengambilan: "", error: "", tanggalError: "", fotoError: "" };
+let pickupData = { tanggalPengambilan: "", fotoPengambilan: "", fileName: "", fileType: "", error: "", tanggalError: "", fotoError: "" };
 let changeHandler = null;
 
 function dateLabel(value) {
@@ -387,7 +390,7 @@ function renderModal() {
             </div>
             ${pickupData.tanggalError ? `<p id="pickup-date-error" role="alert" class="mt-1 text-xs text-rose-600">${escapeHtml(pickupData.tanggalError)}</p>` : ''}
           </div>
-          <div><p class="mb-2 text-sm font-semibold text-slate-900">Foto Barang</p><button type="button" data-action="choose-pickup-photo" ${isNotStarted ? 'disabled aria-disabled="true"' : ''} class="${photoButtonClass}">${pickupData.fotoPengambilan && !isNotStarted ? `<img src="${escapeHtml(pickupData.fotoPengambilan)}" alt="Foto barang" class="max-h-32 rounded-lg object-contain">` : `<img src="assets/img/Image-Dropbox.png" alt="" class="mb-2 h-10 w-10 object-contain"><span class="text-xs font-semibold text-slate-700">Seret foto ke sini, atau Pilih File</span><span class="mt-1 text-[10px] text-slate-400">File harus berformat JPG atau PNG dengan ukuran maksimal 2 MB.</span>`}</button><input id="pickup-photo" type="file" accept="image/jpeg,image/png,image/jpg" ${isNotStarted ? 'disabled' : ''} class="sr-only">${pickupData.error ? `<p class="mt-1 text-xs text-rose-600">${escapeHtml(pickupData.error)}</p>` : ""}${pickupData.fotoError ? `<p role="alert" class="mt-1 text-xs text-rose-600">${escapeHtml(pickupData.fotoError)}</p>` : ""}</div>
+          <div><p class="mb-2 text-sm font-semibold text-slate-900">Foto Barang</p><button type="button" data-action="choose-pickup-photo" data-file-drop data-file-drop-input="pickup-photo" ${isNotStarted ? 'disabled aria-disabled="true"' : ''} class="${photoButtonClass}">${pickupData.fotoPengambilan && !isNotStarted ? `<img src="${escapeHtml(pickupData.fotoPengambilan)}" alt="Foto barang" class="max-h-32 rounded-lg object-contain">` : `<img src="assets/img/Image-Dropbox.png" alt="" class="mb-2 h-10 w-10 object-contain"><span class="text-xs font-semibold text-slate-700">Seret foto ke sini, atau Pilih File</span><span class="mt-1 text-[10px] text-slate-400">File harus berformat JPG atau PNG dengan ukuran maksimal 2 MB.</span>`}</button>${pickupData.fotoPengambilan && !isNotStarted ? renderUploadPreviewBar({ url: pickupData.fotoPengambilan, fileName: pickupData.fileName || "Foto Pengambilan", type: pickupData.fileType || "image/jpeg", title: "Preview Foto Pengambilan", defaultLabel: "Foto Pengambilan" }) : ""}<input id="pickup-photo" type="file" accept="image/jpeg,image/png,image/jpg" ${isNotStarted ? 'disabled' : ''} class="sr-only">${pickupData.error ? `<p class="mt-1 text-xs text-rose-600">${escapeHtml(pickupData.error)}</p>` : ""}${pickupData.fotoError ? `<p role="alert" class="mt-1 text-xs text-rose-600">${escapeHtml(pickupData.fotoError)}</p>` : ""}</div>
         </div>
         <div class="mt-6 flex justify-end gap-3"><button type="button" data-action="close-pickup" class="rounded-xl border border-slate-200 bg-white px-6 py-3 text-sm font-semibold text-slate-600 button-hover-soft-red">Batal</button><button type="button" data-action="submit-pickup" ${isNotStarted ? 'disabled class="rounded-xl bg-slate-300 px-6 py-3 text-sm font-semibold text-slate-500 cursor-not-allowed shadow-none"' : 'class="rounded-xl bg-primary px-6 py-3 text-sm font-semibold text-white shadow-sm button-hover-soft-primary"'}>Kirim</button></div>
       </section>
@@ -492,7 +495,11 @@ function renderModal() {
           <div class="flex items-center justify-between gap-6"><p class="text-base font-medium text-slate-900">Status</p><div class="flex items-center gap-2">${renderStatusChip({ status: row.status })}${isTerlambat ? `<span class="relative inline-flex items-center text-rose-600" title="Waktu Terlambat: ${daysLate} Hari">${renderIcon("AlertCircle", "h-5 w-5")}</span>` : ""}</div></div>
           ${isDitolak ? `<div><p class="mb-2 text-base font-medium text-slate-900">Alasan Penolakan</p><div class="rounded-2xl border border-slate-100 bg-white px-5 py-4 text-base font-medium text-slate-700">${escapeHtml(row.alasanPenolakan || "Peminjaman tidak dapat diproses karena alasan operasional")}</div></div>` : ""}
           <div><p class="mb-2 text-base font-medium text-slate-900">Keperluan Peminjaman Barang</p><div class="rounded-2xl border border-slate-100 bg-white px-5 py-4 text-base font-medium text-slate-800">${escapeHtml(row.keperluan || "Seminar BEM")}</div></div>
-          ${isDipinjam || isTerlambat || row.fotoPengambilan ? `<div><p class="mb-2 text-base font-medium text-slate-900">Foto Barang Saat Diambil</p>${row.fotoPengambilan ? `<a href="${escapeHtml(row.fotoPengambilan)}" target="_blank" rel="noopener noreferrer" title="Buka foto di tab baru" class="inline-block overflow-hidden rounded-xl border border-slate-100 bg-slate-50 p-1.5 transition hover:border-primary/40"><img src="${escapeHtml(row.fotoPengambilan)}" alt="Foto barang saat diambil" class="max-h-56 rounded-lg object-contain"></a>` : `<p class="rounded-xl bg-slate-50 px-4 py-3 text-sm text-slate-500">Foto pengambilan belum tersedia.</p>`}</div>` : ""}
+          ${(() => {
+            const pickupPhotoUrl = sanitizeMediaUrl(row.fotoPengambilan);
+            if (!isDipinjam && !isTerlambat && !pickupPhotoUrl) return "";
+            return `<div><p class="mb-2 text-base font-medium text-slate-900">Foto Barang Saat Diambil</p>${renderMediaPreviewCard({ url: pickupPhotoUrl, type: "image/jpeg", title: "Foto Barang Saat Diambil", defaultLabel: "Foto Barang Saat Diambil", emptyMessage: "Foto pengambilan belum tersedia." })}</div>`;
+          })()}
         </div>
         <div class="mt-6 flex justify-end"><button type="button" data-action="close-modal" class="rounded-xl bg-primary px-5 py-3 text-sm font-semibold text-primary-foreground button-hover-soft-neutral">Tutup</button></div>
       </section>
@@ -657,6 +664,7 @@ export function render() {
 
 export async function mount(root) {
   rootElement = root;
+  mountFileDropZones(root);
   searchTerm = "";
   currentPage = 1;
   toastMessage = "";
@@ -736,6 +744,8 @@ export async function mount(root) {
       pickupData = {
         tanggalPengambilan: "",
         fotoPengambilan: "",
+        fileName: "",
+        fileType: "",
         error: "",
         tanggalError: "",
         fotoError: "",
@@ -769,6 +779,7 @@ export async function mount(root) {
     }
     if (action === "submit-pickup") {
       // Validasi field: pengambilan hanya boleh dalam periode sewa barang (mulai s.d. selesai)
+      pickupData.error = "";
       pickupData.tanggalError = "";
       pickupData.fotoError = "";
 
@@ -1043,12 +1054,15 @@ export async function mount(root) {
     if (!file) return;
     const error = validateFotoFile(file);
     if (error) {
-      pickupData.error = error;
+      pickupData.error = "";
+      pickupData.fotoError = error;
       refresh();
       return;
     }
     try {
       pickupData.fotoPengambilan = await compressImageToDataUrl(file);
+      pickupData.fileName = file.name || "foto-pengambilan.jpg";
+      pickupData.fileType = file.type || "image/jpeg";
       pickupData.error = "";
       pickupData.fotoError = "";
       refresh();
@@ -1064,6 +1078,7 @@ export async function mount(root) {
 }
 
 export function unmount() {
+  unmountFileDropZones(rootElement);
   if (rootElement && clickHandler)
     rootElement.removeEventListener("click", clickHandler);
   if (rootElement && inputHandler)
