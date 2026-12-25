@@ -59,6 +59,8 @@ export async function getPengembalian(params = {}) {
     tanggalDikembalikan: item.tanggalDikembalikan,
     tanggalPengembalian: item.tanggalDikembalikan,
     tanggalDiajukan: item.tanggalDiajukan,
+    fotoPengambilan: item.fotoPengambilanUrl || item.fotoPengambilan || null,
+    fotoKondisi: item.fotoKondisiUrl || item.fotoKondisi || null,
     jumlahUnit: item.jumlahPinjam,
     jumlahPinjam: item.jumlahPinjam,
     status: String(item.status || '').toLowerCase(),
