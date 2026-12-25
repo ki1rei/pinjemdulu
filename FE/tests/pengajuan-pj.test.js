@@ -8,12 +8,16 @@ import {
   validateLampiran,
   filterPengajuanPj,
   namaOrganisasiPemohon,
+  resolveLampiranMeta,
+  sanitizeMediaUrl,
 } from '../js/lib/pengajuan-pj.js';
+import * as PengajuanPjPage from '../js/pages/pengajuan-pj.js';
 import { getRequestPjSaya, createRequestPj } from '../js/services/request-pj.js';
+import { setMockEnabled } from '../js/services/client.js';
 import { mockRequestPj } from '../js/data/request-pj.js';
 import { mockUsers } from '../js/data/users.js';
 import { resolveRoute } from '../js/lib/route-guard.js';
-import { STATUS_REQUEST_PJ } from '../js/lib/constants.js';
+import { ROLES, STATUS_REQUEST_PJ } from '../js/lib/constants.js';
 
 const maitri = mockUsers[0];
 
@@ -99,4 +103,58 @@ test('createRequestPj: mendukung lampiran berbasis File maupun { file }', async 
 test('route-guard: #/pengajuan-pj dirender untuk pengguna login, login bila belum', () => {
   assert.deepEqual(resolveRoute({ hash: '#/pengajuan-pj', user: maitri }), { type: 'render', route: 'pengajuan-pj' });
   assert.deepEqual(resolveRoute({ hash: '#/pengajuan-pj', user: null }), { type: 'redirect', to: '#/login' });
+});
+
+test('resolveLampiranMeta & sanitizeMediaUrl: aman terhadap URL rusak atau skema berbahaya', () => {
+  assert.equal(sanitizeMediaUrl('javascript:alert(1)'), '');
+  assert.equal(sanitizeMediaUrl('https://files.example.com/sk%20pj.pdf?t=1'), 'https://files.example.com/sk%20pj.pdf?t=1');
+
+  const malformed = resolveLampiranMeta({ lampiranUrl: 'https://files.example.com/surat%E0%A4%A.pdf?token=1' });
+  assert.equal(malformed.fileName, 'surat%E0%A4%A.pdf');
+  assert.equal(malformed.isImage, false);
+  assert.equal(malformed.icon, 'FileText');
+
+  const image = resolveLampiranMeta({ lampiranUrl: 'https://files.example.com/sk.png?token=1' });
+  assert.equal(image.fileName, 'sk.png');
+  assert.equal(image.isImage, true);
+  assert.equal(image.icon, 'FileImage');
+
+  const blob = resolveLampiranMeta({ lampiranUrl: 'blob:http://localhost/1234-uuid' }, { defaultFileLabel: 'Lampiran Surat' });
+  assert.equal(blob.fileName, '');
+  assert.equal(blob.label, 'Lampiran Surat');
+});
+
+test('Pengajuan PJ: tombol tambah dinonaktifkan untuk PJ pada render(ctx) dan menolak createRequestPj PJ', async () => {
+  const pjUser = { ...maitri, role: ROLES.PENANGGUNG_JAWAB };
+  const pjHtml = PengajuanPjPage.render({ user: pjUser });
+  assert.match(pjHtml, /<button[^>]*data-action="open-form"[^>]*\sdisabled\s+aria-disabled="true"/);
+  assert.ok(pjHtml.includes('data-pj-notice'));
+
+  const peminjamHtml = PengajuanPjPage.render({ user: maitri });
+  assert.equal(/<button[^>]*data-action="open-form"[^>]*\sdisabled\b(?!:)/.test(peminjamHtml), false);
+  assert.ok(peminjamHtml.includes('aria-disabled="false"'));
+
+  await assert.rejects(
+    () => createRequestPj({ lampiran: { name: 'surat.pdf', size: 1024 } }, pjUser),
+    (err) => err.status === 403 && err.code === 'HANYA_PEMINJAM'
+  );
+
+  // Penolakan PJ juga berlaku di mode non-mock sebelum request jaringan dikirim.
+  const prevFetch = globalThis.fetch;
+  let fetched = false;
+  globalThis.fetch = async () => {
+    fetched = true;
+    throw new Error('Fetch tidak boleh dipanggil untuk PJ');
+  };
+  setMockEnabled(false);
+  try {
+    await assert.rejects(
+      () => createRequestPj({ lampiran: { name: 'surat.pdf', size: 1024 } }, pjUser),
+      (err) => err.status === 403 && err.code === 'HANYA_PEMINJAM'
+    );
+    assert.equal(fetched, false);
+  } finally {
+    setMockEnabled(true);
+    globalThis.fetch = prevFetch;
+  }
 });
