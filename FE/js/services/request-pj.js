@@ -1,5 +1,6 @@
 import { mockRequestPj } from '../data/request-pj.js';
-import { ROLES, STATUS_REQUEST_PJ } from '../lib/constants.js';
+import { STATUS_REQUEST_PJ } from '../lib/constants.js';
+import { isPenanggungJawab } from '../lib/route-guard.js';
 import { isMockEnabled, apiFetch, delay } from './client.js';
 import { validateLampiran } from '../lib/pengajuan-pj.js';
 import { getCurrentUser } from '../state/session.js';
@@ -9,8 +10,12 @@ import { mockUsers } from '../data/users.js';
 
 const mockLampiranUrlCache = new Map();
 
+function isPjActor(user) {
+  return isPenanggungJawab(user) || user?.role === 'admin';
+}
+
 function buildSamplePdfBlob(filename) {
-  const safeName = String(filename || 'lampiran.pdf').replace(/[()\\]/g, '_');
+  const safeName = String(filename || 'lampiran.pdf').replace(/[^\x20-\x7E]|[()\\]/g, '_');
   const stream = `BT /F1 16 Tf 50 750 Td (Lampiran Surat Rekomendasi PJ) Tj 0 -28 Td /F1 12 Tf (Berkas: ${safeName}) Tj 0 -20 Td (Dokumen contoh mode simulasi PinjemDulu.) Tj ET`;
   const objects = [
     '1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n',
@@ -65,8 +70,7 @@ export async function getRequestPj() {
     return mockRequestPj.map(withMockLampiranUrl);
   }
   const user = getCurrentUser();
-  const isPj = Boolean(user?.isPj || String(user?.role || '').toLowerCase().includes('jawab') || user?.role === 'admin');
-  const endpoint = isPj ? '/api/kelola-pengajuan-pj?limit=100' : '/api/pengajuan-pj?limit=100';
+  const endpoint = isPjActor(user) ? '/api/kelola-pengajuan-pj?limit=100' : '/api/pengajuan-pj?limit=100';
   const res = await apiFetch(endpoint);
   const list = Array.isArray(res) ? res : res?.data || [];
   return list.map((item) => ({
@@ -177,9 +181,7 @@ export async function getRequestPjSaya(nim) {
 export async function getRequestPjDetail(id) {
   if (!isMockEnabled()) {
     const cleanId = String(id).replace(/\D/g, '') || id;
-    const user = getCurrentUser();
-    const isPj = Boolean(user?.isPj || String(user?.role || '').toLowerCase().includes('jawab') || user?.role === 'admin');
-    const endpoint = isPj ? `/api/kelola-pengajuan-pj/${cleanId}` : `/api/pengajuan-pj/${cleanId}`;
+    const endpoint = isPjActor(getCurrentUser()) ? `/api/kelola-pengajuan-pj/${cleanId}` : `/api/pengajuan-pj/${cleanId}`;
     return await apiFetch(endpoint);
   }
   const found = mockRequestPj.find((item) => String(item.id) === String(id) || String(item.idRequest) === String(id)) || null;
@@ -192,6 +194,14 @@ export async function getRequestPjDetail(id) {
  * @param {object} [sesi] pengguna pemohon; default pengguna login
  */
 export async function createRequestPj({ lampiran, lampiranFile } = {}, sesi = getCurrentUser()) {
+  const mockProfil = isMockEnabled() && sesi
+    ? mockUsers.find((u) => String(u.nim) === String(sesi.nim))
+    : null;
+  const pemohon = sesi ? (mockProfil ? { ...mockProfil, ...sesi } : sesi) : null;
+  if (isPenanggungJawab(pemohon)) {
+    throw buatGalat(403, 'HANYA_PEMINJAM', 'Fitur ini hanya untuk role Peminjam.');
+  }
+
   if (!isMockEnabled()) {
     const file = (typeof Blob !== 'undefined' && lampiran instanceof Blob)
       ? lampiran
@@ -209,13 +219,7 @@ export async function createRequestPj({ lampiran, lampiranFile } = {}, sesi = ge
   }
 
   await delay(50);
-  // Sesi hanya menyimpan data ringkas; profil lengkap (organisasi) diambil dari data pengguna.
-  const pemohon = sesi ? mockUsers.find((u) => String(u.nim) === String(sesi.nim)) || sesi : null;
   if (!pemohon) throw buatGalat(401, 'UNAUTHORIZED', 'Anda harus masuk (login) terlebih dahulu.');
-  const roleLower = String(pemohon.role || '').trim().toLowerCase();
-  if (pemohon.isPj || pemohon.role === ROLES.PENANGGUNG_JAWAB || roleLower === 'penanggung jawab' || roleLower === 'penanggung_jawab') {
-    throw buatGalat(403, 'HANYA_PEMINJAM', 'Fitur ini hanya untuk role Peminjam.');
-  }
   const pesan = validateLampiran(lampiran);
   if (pesan) throw buatGalat(422, 'VALIDASI_GAGAL', pesan, { lampiran: pesan });
 
