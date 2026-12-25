@@ -602,3 +602,9 @@ nav[aria-label="Pilihan Kelola"] > a {
     transparent 6px
   );
 }
+
+/* Sorotan aktif area drop berkas agar mengalahkan border/background dasar zona. */
+[data-file-drop].ring-primary {
+  border-color: var(--primary);
+  background-color: color-mix(in srgb, var(--accent) 8%, transparent);
+}
