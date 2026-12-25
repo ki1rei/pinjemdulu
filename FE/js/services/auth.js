@@ -10,6 +10,7 @@ import {
   login as loginSession,
   expireSession,
 } from '../state/session.js';
+import { clearKeranjang, getKeranjangOwnerKey } from '../state/keranjang.js';
 
 let mockUsersMutable = [...mockUsers];
 const mockCaptchaStore = new Map();
@@ -142,11 +143,16 @@ export function normalizeUser(rawUser) {
 }
 
 function applyAuthSessionResponse(res, fallbackPatch = null) {
+  const prevOwnerKey = getKeranjangOwnerKey(getUser());
   const token = res?.token && typeof res.token === 'string' ? res.token : null;
   if (res?.user) {
     const normalized = normalizeUser(res.user);
     if (token) {
       normalized.token = token;
+    }
+    const nextOwnerKey = getKeranjangOwnerKey(normalized);
+    if (prevOwnerKey !== nextOwnerKey) {
+      clearKeranjang();
     }
     loginSession(normalized, token);
     return normalized;
@@ -162,6 +168,9 @@ function applyAuthSessionResponse(res, fallbackPatch = null) {
       const updated = normalizeUser({ ...currentUser, ...fallbackPatch });
       if (token) {
         updated.token = token;
+      }
+      if (prevOwnerKey !== getKeranjangOwnerKey(updated)) {
+        clearKeranjang();
       }
       loginSession(updated, token);
       return updated;
@@ -339,6 +348,7 @@ export async function switchOki(idOrganisasi) {
     if (mockToken) {
       switched.token = mockToken;
     }
+    clearKeranjang();
     loginSession(switched, mockToken);
     return { token: mockToken, user: switched };
   }
@@ -356,6 +366,7 @@ export async function switchOki(idOrganisasi) {
     method: 'POST',
     body: { idOrganisasi: numericId },
   });
+  clearKeranjang();
   const user = applyAuthSessionResponse(res);
   return { ...res, user };
 }
