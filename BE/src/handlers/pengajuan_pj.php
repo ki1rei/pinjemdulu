@@ -10,14 +10,16 @@ const STATUS_REQUEST_PJ = ['Menunggu', 'Disetujui', 'Ditolak'];
 const KOLOM_REQ_PJ = 'id_request, nim_pemohon, nama_pemohon, oki_pemohon, logo_path, lampiran_path, tanggal_request, status,
     alasan_penolakan, nama_pemroses, tanggal_diproses';
 
+const MAP_REQ_PJ_URL = ['logo_path' => 'logo_url', 'lampiran_path' => 'lampiran_url'];
+
 function req_pj_map(array $r): array
 {
-    return urlkan($r, ['logo_path' => 'logo_url', 'lampiran_path' => 'lampiran_url']);
+    return urlkan($r, MAP_REQ_PJ_URL);
 }
 
 function req_pj_detail_map(array $r): array
 {
-    return urlkan($r, ['logo_path' => 'logo_url', 'lampiran_path' => 'lampiran_url']);
+    return urlkan($r, MAP_REQ_PJ_URL);
 }
 
 function h_pengajuan_pj_list(array $p): void
@@ -30,7 +32,7 @@ function h_pengajuan_pj_list(array $p): void
     if ($st) {
         $w->add('status::text = ANY(CAST(? AS text[]))', [pg_array($st)]);
     }
-    list_out(paginate(KOLOM_REQ_PJ, 'v_request_pj_detail', $w, 'id_request DESC'), 'req_pj_map');
+    list_out_urlkan(paginate(KOLOM_REQ_PJ, 'v_request_pj_detail', $w, 'id_request DESC'), MAP_REQ_PJ_URL);
 }
 
 function h_pengajuan_pj_detail(array $p): void
