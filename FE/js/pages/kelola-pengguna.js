@@ -439,7 +439,7 @@ function renderUserCards() {
   return pageRows.map((user, index) => renderUserCard(user, index)).join('');
 }
 
-function isRpMenunggu(row) {
+export function isRpMenunggu(row) {
   return String(row.status || '').toLowerCase() === 'menunggu';
 }
 
@@ -454,7 +454,7 @@ function renderRpStatusBadge(row) {
  * @param {object} row
  * @param {string} [sizeClass='h-8 w-8'] Ukuran tombol ikon (h-8 w-8 di tabel, h-10 w-10 di kartu).
  */
-function renderRpActions(row, sizeClass = 'h-8 w-8') {
+export function renderRpActions(row, sizeClass = 'h-8 w-8') {
   const baseClass = `inline-flex ${sizeClass} shrink-0 items-center justify-center rounded-xl transition-colors active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring`;
   if (isRpMenunggu(row)) {
     return `<button type="button" data-action="rp-start-approve" data-id="${escapeHtml(row.idRequestPassword)}" title="Setujui perubahan password" aria-label="Setujui perubahan password" class="${baseClass} text-green-600 hover:bg-green-50">${renderIcon('Send', 'h-4 w-4')}</button>`;
@@ -1564,6 +1564,13 @@ export async function mount(root, ctx = {}) {
       modalMode = null;
       selectedUser = null;
       selectedRp = null;
+      rpProsesData = null;
+      rpFormattedMessage = '';
+      copyFeedback = false;
+      if (copyTimer) {
+        clearTimeout(copyTimer);
+        copyTimer = null;
+      }
       pendingStatusChange = null;
       pendingAddUser = null;
       pendingEditUser = null;
@@ -1880,7 +1887,7 @@ export async function mount(root, ctx = {}) {
         const intlWa = rawWa.startsWith('0') ? '62' + rawWa.slice(1) : (rawWa.startsWith('62') ? rawWa : '62' + rawWa);
         rpProsesData.waUrl = `https://wa.me/${intlWa}?text=${encodeURIComponent(rpFormattedMessage)}`;
 
-        // Refresh data agar baris di tabel langsung berstatus Dikonfirmasi
+        // Muat ulang data: status tetap Menunggu sampai PJ mengklik Konfirmasi Pengiriman.
         await loadRpData();
 
         modalMode = 'rp-preview';
