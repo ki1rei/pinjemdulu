@@ -385,7 +385,7 @@ export function render(props = {}) {
 
           <div class="flex items-center justify-end gap-3 border-t border-border pt-5">
             <a href="#/inventaris" class="${cn(buttonClass({ variant: 'outline' }), 'rounded-xl px-5')}">
-              Lanjut Belanja
+              Kembali
             </a>
             <button
               type="button"
@@ -429,7 +429,7 @@ export async function mount(root, ctx = {}) {
   if (!root) return;
   unmount();
 
-  const user = ctx.user || getUser();
+  let user = ctx.user || getUser();
   const today = getSystemToday();
 
   let items = getKeranjang();
@@ -472,22 +472,31 @@ export async function mount(root, ctx = {}) {
   }
 
   async function fetchDetail(id) {
-    const [inv, bookings] = await Promise.all([
-      getInventarisById(id),
-      getPeminjamanAktif(id).catch(() => []),
-    ]);
-    return {
-      idInventaris: String(id),
-      totalBarang: Number(inv?.totalBarang) || 0,
-      bookings: Array.isArray(bookings) ? bookings : [],
-      namaBarang: inv?.namaBarang || '',
-      namaOrganisasi: inv?.namaOrganisasi || inv?.organisasi?.namaOrganisasi || '',
-    };
+    try {
+      const [inv, bookings] = await Promise.all([
+        getInventarisById(id),
+        getPeminjamanAktif(id).catch(() => []),
+      ]);
+      return {
+        idInventaris: String(id),
+        idOrganisasi: inv?.idOrganisasi ?? null,
+        totalBarang: Number(inv?.totalBarang) || 0,
+        bookings: Array.isArray(bookings) ? bookings : [],
+        namaBarang: inv?.namaBarang || '',
+        namaOrganisasi: inv?.namaOrganisasi || inv?.organisasi?.namaOrganisasi || '',
+      };
+    } catch (err) {
+      if (err?.status === 404 || err?.statusCode === 404) {
+        return { idInventaris: String(id), unavailable: true };
+      }
+      throw err;
+    }
   }
 
   async function loadData() {
     loading = true;
     error = null;
+    user = getUser() || ctx.user || user;
     items = getKeranjang();
     if (items.length === 0) {
       loading = false;
@@ -498,7 +507,24 @@ export async function mount(root, ctx = {}) {
       const results = await Promise.all(items.map((it) => fetchDetail(it.idInventaris)));
       if (isUnmounted) return;
       details = {};
-      for (const r of results) details[r.idInventaris] = r;
+      const staleIds = new Set();
+      for (const r of results) {
+        if (r.unavailable) {
+          staleIds.add(r.idInventaris);
+        } else {
+          details[r.idInventaris] = r;
+        }
+      }
+      if (staleIds.size > 0) {
+        for (const id of staleIds) removeFromKeranjang(id);
+        items = getKeranjang();
+        formState = {
+          ...formState,
+          generalError: items.length > 0
+            ? 'Sebagian barang pada keranjang tidak lagi tersedia pada katalog OKI aktif dan telah dihapus.'
+            : '',
+        };
+      }
       loading = false;
       recompute();
       renderPage();

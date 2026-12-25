@@ -13,6 +13,7 @@ import {
   TAB_PENGAJUAN_PJ,
   filterPengajuanPj,
   namaOrganisasiPemohon,
+  resolveLampiranMeta,
   validateLampiran,
 } from '../lib/pengajuan-pj.js';
 import { formatTanggal } from '../lib/format.js';
@@ -26,6 +27,8 @@ import { mockUsers } from '../data/users.js';
 import { renderOrganisasiLogo } from '../ui/organisasi-badge.js';
 import { renderEmptyState } from '../ui/empty-state.js';
 import { renderTableLoadingRow, renderContainerLoading } from '../ui/loading-state.js';
+import { mountFileDropZones, unmountFileDropZones } from '../ui/file-drop.js';
+import { renderMediaPreviewCard, renderUploadPreviewBar } from '../ui/media-preview.js';
 
 const PAGE_SIZE = 5;
 
@@ -54,6 +57,27 @@ let onKeydownHandler = null;
 //      | { type: 'konfirmasi', file, submitting, error } | { type: 'sukses' }
 let dialog = null;
 let lastTrigger = null;
+let draftFilePreviewUrl = '';
+
+function revokeDraftPreviewUrl() {
+  if (draftFilePreviewUrl && typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
+    try { URL.revokeObjectURL(draftFilePreviewUrl); } catch { /* abaikan */ }
+  }
+  draftFilePreviewUrl = '';
+}
+
+function updateDraftPreviewUrl(file) {
+  revokeDraftPreviewUrl();
+  if (!file) return '';
+  const target = file?.file || file;
+  if (typeof Blob !== 'undefined' && target instanceof Blob && typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
+    try {
+      draftFilePreviewUrl = URL.createObjectURL(target);
+      return draftFilePreviewUrl;
+    } catch { /* abaikan */ }
+  }
+  return '';
+}
 
 function orgDotClass(org) {
   return ORG_DOT[String(org || '').trim().toUpperCase()] || 'bg-slate-400';
@@ -185,6 +209,10 @@ function renderPagination() {
     </div>`;
 }
 
+function isCurrentActorPj(candidateUser = null) {
+  return isPenanggungJawab(candidateUser || user || getCurrentUser());
+}
+
 function renderTableContent() {
   const body = rootElement?.querySelector('[data-table-body]');
   if (body) body.innerHTML = renderRows();
@@ -196,26 +224,50 @@ function renderTableContent() {
   if (tabs) tabs.innerHTML = renderTabs();
   const title = rootElement?.querySelector('[data-list-title]');
   if (title) title.textContent = `List Pengajuan ${tabLabel()}`;
+  const disabledForPj = isCurrentActorPj();
+  const openFormWrap = rootElement?.querySelector('[data-pj-disabled-wrap]');
+  if (openFormWrap) {
+    openFormWrap.classList.toggle('cursor-not-allowed', disabledForPj);
+    if (disabledForPj) {
+      openFormWrap.setAttribute('title', 'Akun Anda sudah berstatus Penanggung Jawab');
+    } else {
+      openFormWrap.removeAttribute('title');
+    }
+  }
   const openFormBtn = rootElement?.querySelector('[data-action="open-form"]');
   if (openFormBtn) {
-    const disabledForPj = isPenanggungJawab(user || getCurrentUser());
     openFormBtn.disabled = disabledForPj;
     openFormBtn.setAttribute('aria-disabled', disabledForPj ? 'true' : 'false');
     if (disabledForPj) {
       openFormBtn.setAttribute('title', 'Akun Anda sudah berstatus Penanggung Jawab');
       openFormBtn.classList.add('cursor-not-allowed', 'opacity-50');
+      openFormBtn.classList.remove('button-hover-soft-primary', 'active:scale-95');
     } else {
       openFormBtn.removeAttribute('title');
       openFormBtn.classList.remove('cursor-not-allowed', 'opacity-50');
+      openFormBtn.classList.add('button-hover-soft-primary', 'active:scale-95');
     }
+  }
+  const notice = rootElement?.querySelector('[data-pj-notice]');
+  if (notice) {
+    notice.classList.toggle('hidden', !disabledForPj);
   }
 }
 
-function renderFileChip(nama) {
+function renderFileChip(file, previewUrl = '') {
+  const nama = typeof file === 'string' ? file : (file?.name || file?.nama || 'Lampiran Surat');
+  const mime = typeof file === 'object' ? (file?.type || '') : '';
+  const iconName = mime.startsWith('image/') || /\.(jpg|jpeg|png|webp|gif)$/i.test(nama) ? 'FileImage' : 'FileText';
+  const safePreview = previewUrl ? escapeHtml(previewUrl) : '';
   return `
-    <div class="mt-2 inline-flex max-w-full items-center gap-2 rounded-xl bg-slate-50 px-3 py-2 text-xs text-slate-700">
-      ${renderIcon('FileText', 'h-4 w-4 shrink-0 text-slate-400')}
-      <span class="truncate">${escapeHtml(nama)}</span>
+    <div class="mt-2 flex items-center justify-between gap-2 rounded-xl border border-slate-100 bg-slate-50 px-3 py-2 text-xs text-slate-700">
+      <div class="flex min-w-0 items-center gap-2">
+        ${renderIcon(iconName, 'h-4 w-4 shrink-0 text-slate-400')}
+        <span class="truncate">${escapeHtml(nama)}</span>
+      </div>
+      ${safePreview
+        ? `<button type="button" data-action="preview-media" data-media-url="${safePreview}" data-media-name="${escapeHtml(nama)}" data-media-title="Preview Lampiran Surat" class="inline-flex shrink-0 items-center gap-1 font-semibold text-primary hover:underline">${renderIcon('Eye', 'h-3.5 w-3.5')}<span>Lihat</span></button>`
+        : ''}
     </div>`;
 }
 
@@ -232,10 +284,8 @@ function renderDetail(row) {
   const statusLabel = TAB_PENGAJUAN_PJ.find((tab) => tab.key === s)?.label || row.status || '—';
   const pemohonNama = row.pemohon?.nama || row.namaPemohon || row.nama || '—';
   const pemohonNim = row.pemohon?.nim || row.nimPemohon || row.nim || '—';
-  const rawLampiranName = row.lampiran?.nama || row.lampiran?.name || (row.lampiranUrl ? decodeURIComponent(String(row.lampiranUrl).split('?')[0].split('/').pop() || '') : '') || '';
-  const attachment = rawLampiranName || 'Tidak ada lampiran surat';
-  const isImageAttachment = /\.(jpg|jpeg|png|webp|gif)$/i.test(rawLampiranName || String(row.lampiranUrl || '').split('?')[0]);
-  const attachmentIcon = isImageAttachment ? 'FileImage' : 'FileText';
+  const lampiran = resolveLampiranMeta(row, { emptyLabel: 'Tidak ada lampiran surat', defaultFileLabel: 'Lampiran Surat' });
+  const attachment = lampiran.label;
   return `
     <div class="pd-fade-in fixed inset-0 z-[9999] flex items-center justify-center bg-slate-950/40 backdrop-blur-sm p-4" data-modal-overlay>
       <section role="dialog" aria-modal="true" aria-labelledby="pj-detail-title" class="pd-pop-in max-h-[90dvh] w-full max-w-4xl overflow-y-auto rounded-2xl bg-white p-6 shadow-xl sm:p-8">
@@ -258,20 +308,15 @@ function renderDetail(row) {
           ${ditolak ? `<div><p class="mb-2 text-base font-semibold text-slate-900">Alasan Penolakan</p><div class="rounded-2xl border border-slate-100 bg-white px-5 py-4 text-base font-medium text-slate-700 whitespace-pre-line">${escapeHtml(row.alasanPenolakan || 'Pengajuan ditolak oleh pengelola.')}</div></div>` : ''}
           <div>
             <p class="mb-2 text-base font-semibold text-slate-900">Lampiran Surat</p>
-            ${row.lampiranUrl
-              ? `<a href="${escapeHtml(row.lampiranUrl)}" target="_blank" rel="noopener noreferrer" class="group flex min-h-[62px] items-center justify-between gap-3 overflow-hidden rounded-2xl border border-slate-200 bg-white px-5 py-4 transition-colors hover:border-primary/40 hover:bg-slate-50">
-                  <span class="flex min-w-0 items-center gap-3">
-                    <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-slate-50 text-slate-500 group-hover:bg-primary/10 group-hover:text-primary">${renderIcon(attachmentIcon, 'h-5 w-5')}</span>
-                    <span class="truncate text-base font-medium text-primary group-hover:underline">${escapeHtml(attachment)}</span>
-                  </span>
-                  <span class="inline-flex shrink-0 items-center gap-1.5 text-xs font-semibold text-primary"><span>Buka</span>${renderIcon('ExternalLink', 'h-4 w-4')}</span>
-                </a>
-                ${isImageAttachment ? `<a href="${escapeHtml(row.lampiranUrl)}" target="_blank" rel="noopener noreferrer" class="mt-3 block overflow-hidden rounded-2xl border border-slate-100 bg-slate-50 p-2"><img src="${escapeHtml(row.lampiranUrl)}" alt="${escapeHtml(attachment)}" class="mx-auto max-h-64 rounded-xl object-contain" /></a>` : ''}`
-              : `<div class="flex min-h-[62px] items-center gap-3 overflow-hidden rounded-2xl border border-slate-100 bg-white px-5 py-4">
-                  <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-slate-50 text-slate-400">${renderIcon(attachmentIcon, 'h-5 w-5')}</span>
-                  <span class="break-words text-base font-medium text-slate-800">${escapeHtml(attachment)}</span>
-                </div>`
-            }
+            ${renderMediaPreviewCard({
+              url: lampiran.url,
+              file: row.lampiran,
+              fileName: lampiran.fileName,
+              type: lampiran.mimeType,
+              title: 'Lampiran Surat Rekomendasi PJ',
+              defaultLabel: 'Lampiran Surat',
+              emptyMessage: attachment,
+            })}
           </div>
         </div>
 
@@ -301,12 +346,13 @@ function renderForm(state) {
           <div class="flex items-center justify-between gap-6"><p class="text-base font-semibold text-slate-900">NIM</p><p class="break-all text-right text-base font-medium text-slate-800">${escapeHtml(user?.nim || '—')}</p></div>
           <div>
             <p class="mb-2 text-base font-semibold text-slate-900">Lampiran Surat</p>
-            <input type="file" data-file-input accept=".jpg,.jpeg,.png,.pdf" class="sr-only" tabindex="-1" aria-hidden="true" />
-            <button type="button" data-action="pick-file" data-autofocus aria-describedby="pj-file-hint"
+            <input id="pj-lampiran-input" type="file" data-file-input accept=".jpg,.jpeg,.png,.pdf" class="sr-only" tabindex="-1" aria-hidden="true" />
+            <button type="button" data-action="pick-file" data-file-drop data-file-drop-input="pj-lampiran-input" data-autofocus aria-describedby="pj-file-hint"
               class="flex min-h-[62px] w-full items-center gap-3 overflow-hidden rounded-2xl border border-slate-100 bg-white px-5 py-4 text-left transition-colors hover:bg-slate-50">
               <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-slate-50 text-slate-400">${renderIcon('UploadCloud', 'h-5 w-5')}</span>
-              <span class="truncate text-base font-medium ${state.file ? 'text-slate-800' : 'text-slate-400'}" data-file-name>${escapeHtml(state.file ? state.file.name : 'Upload here')}</span>
+              <span class="truncate text-base font-medium ${state.file ? 'text-slate-800' : 'text-slate-400'}" data-file-name>${escapeHtml(state.file ? state.file.name : 'Seret file ke sini atau pilih file')}</span>
             </button>
+            ${state.file && !state.error ? renderUploadPreviewBar({ url: draftFilePreviewUrl, file: state.file, title: 'Preview Lampiran Surat', defaultLabel: state.file.name }) : ''}
             <p id="pj-file-hint" class="mt-2 text-xs ${state.error ? 'text-rose-600' : 'text-red-500'}" ${state.error ? 'role="alert"' : ''}>${escapeHtml(state.error || 'Maximum size 2MB')}</p>
           </div>
         </div>
@@ -340,7 +386,7 @@ function renderConfirm(state) {
         disabled: state.submitting,
       },
     ],
-    content: state.error ? `<p role="alert" class="mt-3 rounded-lg bg-rose-50 px-3 py-2 text-[11px] text-rose-700">${escapeHtml(state.error)}</p>` : '',
+    content: `${state.file ? renderFileChip(state.file, draftFilePreviewUrl) : ''}${state.error ? `<p role="alert" class="mt-3 rounded-lg bg-rose-50 px-3 py-2 text-[11px] text-rose-700">${escapeHtml(state.error)}</p>` : ''}`,
   });
 }
 
@@ -379,6 +425,7 @@ function showDialog(next, trigger = null) {
 }
 
 function closeDialog() {
+  revokeDraftPreviewUrl();
   const trigger = lastTrigger;
   lastTrigger = null;
   showDialog(null);
@@ -386,10 +433,14 @@ function closeDialog() {
 }
 
 function goToForm(file = null, error = '') {
+  if (isCurrentActorPj()) return;
+  if (!file || error) revokeDraftPreviewUrl();
+  else if (!draftFilePreviewUrl) updateDraftPreviewUrl(file);
   showDialog({ type: 'form', file, error });
 }
 
 function submitForm() {
+  if (isCurrentActorPj()) return;
   if (dialog?.type !== 'form') return;
   const error = validateLampiran(dialog.file);
   if (error) {
@@ -400,11 +451,13 @@ function submitForm() {
 }
 
 async function confirmSend() {
+  if (isCurrentActorPj()) return;
   if (dialog?.type !== 'konfirmasi' || dialog.submitting) return;
   const { file } = dialog;
   showDialog({ ...dialog, submitting: true, error: '' });
   try {
     await createRequestPj({ lampiran: file }, user);
+    revokeDraftPreviewUrl();
     rows = await getRequestPjSaya(user?.nim);
     activeTab = STATUS_REQUEST_PJ.MENUNGGU;
     currentPage = 1;
@@ -416,8 +469,8 @@ async function confirmSend() {
   }
 }
 
-export function render() {
-  const disabledForPj = isPenanggungJawab(user || getCurrentUser());
+export function render(ctx = {}) {
+  const disabledForPj = isCurrentActorPj(ctx.user);
   return `
     <section class="pd-page-in w-full px-5 pb-8 pt-8 sm:px-6 lg:px-7">
       <div class="mb-9">
@@ -432,15 +485,21 @@ export function render() {
       <div class="rounded-xl bg-white p-4 shadow-[0_1px_4px_rgba(15,23,42,0.025)] sm:p-6">
         <div class="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <h2 data-list-title class="text-lg font-semibold text-slate-900">List Pengajuan ${tabLabel()}</h2>
-          <button
-            type="button"
-            data-action="open-form"
-            ${disabledForPj ? 'disabled aria-disabled="true" title="Akun Anda sudah berstatus Penanggung Jawab"' : 'aria-disabled="false"'}
-            class="${buttonClass({ variant: 'default', size: 'default', className: `h-11 rounded-full px-5 gap-1.5 ${disabledForPj ? 'cursor-not-allowed opacity-50' : 'button-hover-soft-primary active:scale-95'}` })}"
-          >
-            ${renderIcon('Plus', 'h-4 w-4')}
-            <span>Tambah Pengajuan</span>
-          </button>
+          <span class="inline-flex ${disabledForPj ? 'cursor-not-allowed' : ''}" data-pj-disabled-wrap ${disabledForPj ? 'title="Akun Anda sudah berstatus Penanggung Jawab"' : ''}>
+            <button
+              type="button"
+              data-action="open-form"
+              ${disabledForPj ? 'disabled aria-disabled="true" title="Akun Anda sudah berstatus Penanggung Jawab"' : 'aria-disabled="false"'}
+              class="${buttonClass({ variant: 'default', size: 'default', className: `h-11 rounded-full px-5 gap-1.5 ${disabledForPj ? 'cursor-not-allowed opacity-50' : 'button-hover-soft-primary active:scale-95'}` })}"
+            >
+              ${renderIcon('Plus', 'h-4 w-4')}
+              <span>Tambah Pengajuan</span>
+            </button>
+          </span>
+        </div>
+        <div data-pj-notice role="note" class="mb-4 flex items-center gap-2.5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-medium text-amber-800 ${disabledForPj ? '' : 'hidden'}">
+          ${renderIcon('Info', 'h-4 w-4 shrink-0 text-amber-600')}
+          <span>Akun Anda saat ini berstatus Penanggung Jawab pada OKI aktif, sehingga aksi Tambah Pengajuan dinonaktifkan.</span>
         </div>
         <div class="md:hidden" data-card-list>${renderCards()}</div>
         <div class="hidden w-full overflow-x-auto md:block">
@@ -465,9 +524,11 @@ export function render() {
 
 export async function mount(root, ctx = {}) {
   rootElement = root;
-  // Sesi hanya menyimpan data ringkas; profil lengkap (organisasi) diambil dari data pengguna.
-  const sesi = ctx.user || null;
-  user = sesi ? mockUsers.find((u) => String(u.nim) === String(sesi.nim)) || sesi : null;
+  mountFileDropZones(root);
+  // Sesi hanya menyimpan data ringkas; profil lengkap (organisasi) diambil dari data pengguna pada mode mock.
+  const sesi = ctx.user || getCurrentUser() || null;
+  const mockProfil = sesi ? mockUsers.find((u) => String(u.nim) === String(sesi.nim)) : null;
+  user = sesi ? (isMockEnabled() && mockProfil ? { ...mockProfil, ...sesi } : sesi) : null;
   activeTab = STATUS_REQUEST_PJ.MENUNGGU;
   currentPage = 1;
   dialog = null;
@@ -475,7 +536,8 @@ export async function mount(root, ctx = {}) {
   isLoading = true;
   renderTableContent();
   try {
-    rows = user?.nim ? await getRequestPjSaya(user.nim) : [];
+    const canFetchOwnRequests = Boolean(user?.nim) && (isMockEnabled() || !isCurrentActorPj(user));
+    rows = canFetchOwnRequests ? await getRequestPjSaya(user.nim) : [];
   } catch {
     rows = [];
   } finally {
@@ -547,9 +609,16 @@ export async function mount(root, ctx = {}) {
   };
 
   onChangeHandler = (event) => {
+    if (isCurrentActorPj()) return;
     if (!event.target.matches('[data-file-input]') || dialog?.type !== 'form') return;
     const picked = event.target.files?.[0] || null;
-    goToForm(picked, picked ? validateLampiran(picked) : '');
+    const fileErr = picked ? validateLampiran(picked) : '';
+    if (picked && !fileErr) {
+      updateDraftPreviewUrl(picked);
+    } else {
+      revokeDraftPreviewUrl();
+    }
+    goToForm(picked, fileErr);
   };
 
   onKeydownHandler = (event) => {
@@ -564,6 +633,8 @@ export async function mount(root, ctx = {}) {
 }
 
 export function unmount() {
+  revokeDraftPreviewUrl();
+  unmountFileDropZones(rootElement);
   if (rootElement && onClickHandler) rootElement.removeEventListener('click', onClickHandler);
   if (rootElement && onChangeHandler) rootElement.removeEventListener('change', onChangeHandler);
   if (onKeydownHandler) document.removeEventListener('keydown', onKeydownHandler);

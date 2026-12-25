@@ -135,10 +135,69 @@ function file_sig(string $path, int $exp): string
     return hash_hmac('sha256', "$path|$exp", (string) env('TOKEN_SECRET'));
 }
 
+function &storage_url_cache(): array
+{
+    static $cache = [];
+    return $cache;
+}
+
+/**
+ * Hangatkan cache signed URL Supabase untuk banyak path privat sekaligus (1 request/bucket).
+ * Mengurangi N+1 HTTP calls saat merender daftar berhalaman besar.
+ * @param array<int, ?string> $paths
+ */
+function storage_warm_urls(array $paths): void
+{
+    if (storage_driver() !== 'supabase') {
+        return;
+    }
+    $cache = &storage_url_cache();
+    $perBucket = [];
+    foreach ($paths as $path) {
+        if (!is_string($path) || $path === '' || isset($cache[$path]) || storage_is_public($path)) {
+            continue;
+        }
+        $perBucket[storage_bucket($path)][] = $path;
+    }
+    foreach ($perBucket as $bucket => $bucketPaths) {
+        $unique = array_values(array_unique($bucketPaths));
+        if (count($unique) < 2) {
+            continue;
+        }
+        $base = supabase_url();
+        foreach (array_chunk($unique, 100) as $chunk) {
+            [$status, $res] = http_request(
+                'POST',
+                "$base/storage/v1/object/sign/$bucket",
+                supabase_headers(['Content-Type: application/json']),
+                json_encode(['expiresIn' => 3600, 'paths' => $chunk])
+            );
+            $items = $status === 200 ? json_decode($res, true) : null;
+            if (!is_array($items)) {
+                continue;
+            }
+            foreach ($items as $item) {
+                $p = $item['path'] ?? null;
+                $signed = $item['signedURL'] ?? ($item['signedUrl'] ?? null);
+                if (!is_string($p) || $p === '' || !empty($item['error']) || !is_string($signed) || $signed === '') {
+                    continue;
+                }
+                if (str_starts_with($signed, 'http://') || str_starts_with($signed, 'https://')) {
+                    $cache[$p] = $signed;
+                } elseif (str_starts_with($signed, '/storage/v1/')) {
+                    $cache[$p] = $base . $signed;
+                } else {
+                    $cache[$p] = $base . '/storage/v1/' . ltrim($signed, '/');
+                }
+            }
+        }
+    }
+}
+
 /** URL siap pakai untuk FE; null bila tidak ada berkas. */
 function storage_url(?string $path): ?string
 {
-    static $cache = [];
+    $cache = &storage_url_cache();
     if (!$path) {
         return null;
     }

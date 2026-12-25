@@ -26,12 +26,9 @@ function h_kg_list(array $p): void
     }
     filter_cari($w, ['nama_barang', 'nama_peminjam', 'nim_peminjam', 'oki_peminjam']);
     filter_rentang($w, 'tgl_mulai', 'tgl_selesai');
-    list_out(
+    list_out_urlkan(
         paginate(KOLOM_KEMBALI . ', no_whatsapp', 'v_pengembalian_detail', $w, 'COALESCE(tanggal_diajukan, tgl_selesai) DESC, id_peminjaman DESC'),
-        fn(array $r): array => urlkan($r, [
-            'foto_pengambilan_path' => 'foto_pengambilan_url',
-            'foto_kondisi_path' => 'foto_kondisi_url',
-        ])
+        MAP_KEMBALI_URL
     );
 }
 
@@ -45,10 +42,7 @@ function h_kg_detail(array $p): void
         ['id' => path_id($p), 'org' => me()['id_organisasi']],
         'Pengembalian tidak ditemukan'
     );
-    json_out(camelize(urlkan($r, [
-        'foto_pengambilan_path' => 'foto_pengambilan_url',
-        'foto_kondisi_path' => 'foto_kondisi_url',
-    ])));
+    json_out(camelize(urlkan($r, MAP_KEMBALI_URL)));
 }
 
 /** POST .../setujui (multipart): jumlah, tanggal, kondisi (Baik|Rusak), foto, sanksi? */

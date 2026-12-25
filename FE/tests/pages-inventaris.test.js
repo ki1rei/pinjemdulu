@@ -34,6 +34,15 @@ test('pages-inventaris: render menghasilkan struktur katalog lengkap tanpa escap
   assert.ok(html.includes('katalog-results'));
   assert.ok(html.includes('btn-filter-kategori'));
   assert.ok(html.includes('btn-filter-oki'));
+  assert.match(
+    html,
+    /<div class="relative hidden md:block md:col-span-3" id="dropdown-kategori-container">/
+  );
+  assert.match(
+    html,
+    /<div class="relative hidden md:block md:col-span-3" id="dropdown-oki-container">/
+  );
+  assert.ok(html.includes('<div class="md:hidden">'));
   assert.ok(html.includes('value="kabel"'));
   assert.ok(!html.includes('undefined'));
   assert.ok(!html.includes('[object Object]'));

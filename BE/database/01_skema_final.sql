@@ -797,9 +797,9 @@ BEGIN
      SET token_hash = encode(digest(v_token, 'sha256'), 'hex'),
          token_kedaluwarsa = now() + interval '7 days',
          token_dipakai_pada = NULL,
-         status = 'Dikonfirmasi',
+         status = 'Menunggu',
          diproses_oleh = p_pj_nim,
-         dikonfirmasi_pada = now()
+         dikonfirmasi_pada = NULL
    WHERE id_request_password = p_id_request;
   RETURN v_token;
 END $$;
@@ -830,7 +830,7 @@ BEGIN
      SET status = 'Dikonfirmasi',
          pesan_terkirim = COALESCE(p_pesan, pesan_terkirim),
          diproses_oleh = COALESCE(p_pj_nim, diproses_oleh),
-         dikonfirmasi_pada = COALESCE(dikonfirmasi_pada, now())
+         dikonfirmasi_pada = now()
    WHERE id_request_password = p_id_request;
 END $$;
 

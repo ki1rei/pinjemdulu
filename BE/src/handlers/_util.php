@@ -24,6 +24,26 @@ function urlkan(array $row, array $peta): array
     return $row;
 }
 
+/**
+ * Keluarkan daftar JSON setelah menghangatkan signed URL privat secara batch.
+ * @param array<string,string> $peta ['kolom_path' => 'kolom_url', ...]
+ */
+function list_out_urlkan(array $res, array $peta): never
+{
+    $paths = [];
+    foreach ($res['rows'] as $row) {
+        foreach ($peta as $pathCol => $_urlCol) {
+            if (!empty($row[$pathCol]) && is_string($row[$pathCol])) {
+                $paths[] = $row[$pathCol];
+            }
+        }
+    }
+    if ($paths) {
+        storage_warm_urls($paths);
+    }
+    list_out($res, fn(array $r): array => urlkan($r, $peta));
+}
+
 /** Filter status dipisah koma, mis. ?status=Diajukan,Disetujui. Mengembalikan daftar nilai sah. */
 function qs_enum_multi(string $k, array $allowed): array
 {

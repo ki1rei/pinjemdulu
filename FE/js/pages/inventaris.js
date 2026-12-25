@@ -233,7 +233,7 @@ export function render(ctx = {}) {
         </div>
 
         <!-- Filter Dropdown Kategori -->
-        <div class="relative md:col-span-3" id="dropdown-kategori-container">
+        <div class="relative hidden md:block md:col-span-3" id="dropdown-kategori-container">
           <button
             type="button"
             id="btn-filter-kategori"
@@ -257,7 +257,7 @@ export function render(ctx = {}) {
         </div>
 
         <!-- Filter Dropdown OKI -->
-        <div class="relative md:col-span-3" id="dropdown-oki-container">
+        <div class="relative hidden md:block md:col-span-3" id="dropdown-oki-container">
           <button
             type="button"
             id="btn-filter-oki"

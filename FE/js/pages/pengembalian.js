@@ -1,6 +1,6 @@
 import { markNotificationsRead } from '../lib/navigation.js';
 import { getPeminjaman } from '../services/peminjaman.js';
-import { ajukanPengembalian, getPengembalian, ajukanUlangPengembalian } from '../services/pengembalian.js';
+import { ajukanPengembalian, getPengembalian, getPengembalianDetail, ajukanUlangPengembalian } from '../services/pengembalian.js';
 import { isMockEnabled } from '../services/client.js';
 import { STATUS_PEMINJAMAN } from '../lib/constants.js';
 import { formatTanggal } from '../lib/format.js';
@@ -12,6 +12,7 @@ import { renderModal as renderGlobalModal } from '../ui/modal.js';
 import { renderOrganisasiLogo } from '../ui/organisasi-badge.js';
 import { renderEmptyState } from '../ui/empty-state.js';
 import { renderTableLoadingRow, renderContainerLoading } from '../ui/loading-state.js';
+import { renderMediaPreviewCard } from '../ui/media-preview.js';
 
 const TABS = [
   { key: 'menunggu', label: 'Menunggu' },
@@ -171,6 +172,8 @@ function renderDetail(row) {
     { label: 'Tanggal Selesai', value: dateLabel(row.tanggalSelesai) },
     { label: 'Tanggal Pengembalian', value: row.tanggalDikembalikan ? dateLabel(row.tanggalDikembalikan) : '–' },
   ];
+  const pickupPhotoUrl = row.fotoPengambilanUrl || row.fotoPengambilan || '';
+  const returnPhotoUrl = row.fotoKondisiUrl || row.fotoKondisi || '';
   return `<div class="pd-fade-in fixed inset-0 z-[9999] flex items-center justify-center bg-slate-950/40 backdrop-blur-sm p-4" data-modal-overlay>
     <section role="dialog" aria-modal="true" aria-labelledby="return-detail-title" class="pd-pop-in max-h-[90dvh] w-full max-w-4xl overflow-y-auto rounded-2xl bg-white p-6 shadow-xl sm:p-8">
       <div class="flex items-start justify-between gap-4">
@@ -213,6 +216,8 @@ function renderDetail(row) {
         ${(isDikembalikan || isTerlambat) && row.diprosesOleh ? `<div class="flex items-center justify-between gap-6"><p class="text-base font-semibold text-slate-900">Diproses Oleh</p><p class="text-base font-medium text-slate-800">${escapeHtml(row.diprosesOleh)}</p></div>` : ''}
         ${isDitolak ? `<div><p class="mb-2 text-base font-semibold text-slate-900">Alasan Penolakan</p><div class="rounded-2xl border border-slate-100 bg-white px-5 py-4 text-base font-medium text-slate-700">${escapeHtml(row.alasanPenolakan || 'Pengembalian ditolak oleh pengelola.')}</div></div>` : ''}
         <div><p class="mb-2 text-base font-semibold text-slate-900">Keperluan Peminjaman Barang</p><div class="rounded-2xl border border-slate-100 bg-white px-5 py-4 text-base font-medium text-slate-800">${escapeHtml(row.keperluan || 'Seminar BEM')}</div></div>
+        <div><p class="mb-2 text-base font-semibold text-slate-900">Foto Barang Saat Diambil</p>${renderMediaPreviewCard({ url: pickupPhotoUrl, type: 'image/jpeg', title: 'Foto Barang Saat Diambil', defaultLabel: 'Foto Barang Saat Diambil', emptyMessage: 'Foto pengambilan belum tersedia.' })}</div>
+        ${(isDikembalikan || returnPhotoUrl) ? `<div><p class="mb-2 text-base font-semibold text-slate-900">Foto Kondisi Barang Saat Dikembalikan</p>${renderMediaPreviewCard({ url: returnPhotoUrl, type: 'image/jpeg', title: 'Foto Kondisi Barang Saat Dikembalikan', defaultLabel: 'Foto Kondisi Barang', emptyMessage: 'Foto pengembalian belum tersedia.' })}</div>` : ''}
       </div>
 
       <div class="mt-6 flex justify-end">
@@ -393,7 +398,8 @@ export async function mount(root, ctx = {}) {
         diprosesOleh: p.diprosesOleh,
         alasanPenolakan: p.alasanPenolakan,
         kondisiPengembalian: p.kondisiPengembalian,
-        fotoKondisi: p.fotoKondisi,
+        fotoPengambilan: p.fotoPengambilanUrl || p.fotoPengambilan || null,
+        fotoKondisi: p.fotoKondisiUrl || p.fotoKondisi || null,
         waktuTerlambat: p.waktuTerlambat,
       };
     });
@@ -497,8 +503,26 @@ export async function mount(root, ctx = {}) {
     }
     const detail = event.target.closest('[data-detail]');
     if (detail) {
-      const row = DEMO_ROWS.find((item) => item.id === detail.dataset.detail);
-      if (row) rootElement.querySelector('[data-detail-modal]').innerHTML = renderDetail(row);
+      const targetId = detail.dataset.detail;
+      const row = DEMO_ROWS.find((item) => item.id === targetId);
+      if (row) {
+        const holder = rootElement.querySelector('[data-detail-modal]');
+        holder.innerHTML = renderDetail(row);
+        if (!isMockEnabled() && row.idPengembalian && (!row.fotoPengambilan || !row.fotoKondisi)) {
+          try {
+            const full = await getPengembalianDetail(row.idPengembalian);
+            if (full && holder.innerHTML) {
+              Object.assign(row, {
+                fotoPengambilan: full.fotoPengambilanUrl || full.fotoPengambilan || row.fotoPengambilan || null,
+                fotoKondisi: full.fotoKondisiUrl || full.fotoKondisi || row.fotoKondisi || null,
+              });
+              holder.innerHTML = renderDetail(row);
+            }
+          } catch {
+            /* tetap tampilkan ringkasan */
+          }
+        }
+      }
       return;
     }
     if (event.target.closest('[data-close-detail]') || event.target.matches('[data-modal-overlay]')) {

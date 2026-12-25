@@ -28,7 +28,7 @@ function h_kp_list(array $p): void
     }
     filter_cari($w, ['nama_barang', 'nama_peminjam', 'nim_peminjam', 'oki_peminjam']);
     filter_rentang($w, 'tgl_mulai', 'tgl_selesai');
-    list_out(paginate(KOLOM_PINJAM, 'v_peminjaman_detail', $w, 'created_at DESC, id_peminjaman DESC'), 'pinjam_map');
+    list_out_urlkan(paginate(KOLOM_PINJAM, 'v_peminjaman_detail', $w, 'created_at DESC, id_peminjaman DESC'), MAP_PINJAM_URL);
 }
 
 function h_kp_detail(array $p): void

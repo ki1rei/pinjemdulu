@@ -4,13 +4,14 @@
  */
 
 import { getUser, logout } from './state/session.js';
-import { getKeranjangCount } from './state/keranjang.js';
+import { getKeranjangCount, getKeranjangOwnerKey, clearKeranjang } from './state/keranjang.js';
 import { checkSession, switchOki } from './services/auth.js';
 import { renderSidebar, renderMobileDrawer, STORAGE_KEY_SIDEBAR, STORAGE_KEY_SIDEBAR_GROUPS } from './ui/sidebar.js';
 import { renderNavbar } from './ui/navbar.js';
 import { renderFooter } from './ui/footer.js';
 import { renderModal } from './ui/modal.js';
 import { renderIcon } from './ui/icons.js';
+import { handleMediaPreviewClick, closeMediaPreviewModal } from './ui/media-preview.js';
 import { handleRouteChange, navigate } from './router.js';
 import { getPageTitle } from './lib/navigation.js';
 import { refreshBadges, resetLiveBadgeCounts } from './services/badge.js';
@@ -323,6 +324,7 @@ function initApp() {
   let okiMenuOpen = false;
   let okiSwitching = false;
   let okiSwitchError = '';
+  let activeCartOwnerKey = getKeranjangOwnerKey(getUser());
 
   function closeLogoutConfirm({ restoreFocus = true } = {}) {
     const modal = document.getElementById('logout-confirm-modal');
@@ -522,6 +524,20 @@ function initApp() {
     playPageEnter(mainEl);
   }
 
+  // Tangani tombol pratinjau media/PDF pada capture phase agar bekerja di dalam modal/dropzone mana pun.
+  document.addEventListener('click', (e) => {
+    handleMediaPreviewClick(e);
+  }, true);
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    if (closeMediaPreviewModal()) {
+      e.preventDefault();
+      e.stopImmediatePropagation?.();
+      return;
+    }
+  }, true);
+
   // Event delegation untuk tombol aksi di seluruh dokumen
   document.addEventListener('click', (e) => {
     const actionEl = e.target.closest('[data-action]');
@@ -648,6 +664,7 @@ function initApp() {
   });
 
   window.addEventListener('hashchange', () => {
+    closeMediaPreviewModal();
     okiMenuOpen = false;
     okiSwitchError = '';
     route();
@@ -658,6 +675,11 @@ function initApp() {
     okiMenuOpen = false;
     okiSwitching = false;
     okiSwitchError = '';
+    const nextOwnerKey = getKeranjangOwnerKey(e?.detail ?? null);
+    if (!e?.detail || nextOwnerKey !== activeCartOwnerKey) {
+      activeCartOwnerKey = nextOwnerKey;
+      clearKeranjang();
+    }
     if (!e?.detail) {
       resetLiveBadgeCounts();
     } else {

@@ -426,3 +426,65 @@ test('pages-kelola-pengembalian: pengingat terlambat bisa disalin dan membuka Wh
     else delete globalThis.navigator;
   }
 });
+
+test('pages-kelola-pengembalian: detail baris Terlambat mempertahankan status Terlambat setelah fetch detail peminjaman', async () => {
+  const origFetch = globalThis.fetch;
+  const listeners = {};
+  const root = {
+    innerHTML: '',
+    addEventListener(evt, fn) { listeners[evt] = fn; },
+    removeEventListener(evt) { delete listeners[evt]; },
+    querySelector() { return null; },
+  };
+  globalThis.fetch = async (url) => {
+    const isDetail = String(url).includes('/api/kelola-peminjaman/120');
+    return {
+      ok: true,
+      status: 200,
+      headers: { get: () => 'application/json' },
+      async json() {
+        if (isDetail) {
+          return {
+            idPeminjaman: 120,
+            status: 'Dipinjam',
+            fotoPengambilanUrl: 'https://files.example.test/pickup-120.jpg',
+          };
+        }
+        return {
+          data: [
+            {
+              idPengembalian: null,
+              idPeminjaman: 120,
+              namaPeminjam: 'Muhammad Rifqi',
+              nimPeminjam: '2441720001',
+              okiPeminjam: 'PP',
+              namaBarang: 'Kabel HDMI',
+              jumlahPinjam: 1,
+              tglMulai: '2026-01-01',
+              tglSelesai: '2026-01-02',
+              status: 'Terlambat',
+              lewatTenggat: true,
+            },
+          ],
+        };
+      },
+    };
+  };
+
+  setMockEnabled(false);
+  try {
+    await KelolaPengembalianPage.mount(root);
+    await listeners.click({
+      target: {
+        closest: (s) => (s === '[data-action]' ? { dataset: { action: 'detail', id: '120' } } : null),
+        matches: () => false,
+      },
+    });
+    assert.ok(root.innerHTML.includes('Terlambat'), 'Status Terlambat harus dipertahankan setelah detail dimuat');
+    assert.ok(root.innerHTML.includes('https://files.example.test/pickup-120.jpg'));
+  } finally {
+    KelolaPengembalianPage.unmount();
+    setMockEnabled(null);
+    globalThis.fetch = origFetch;
+  }
+});

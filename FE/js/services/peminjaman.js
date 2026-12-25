@@ -131,6 +131,7 @@ export async function getPeminjaman(params = {}) {
     selesai: item.tglSelesai,
     tanggalMulai: item.tglMulai,
     tanggalSelesai: item.tglSelesai,
+    fotoPengambilan: item.fotoPengambilanUrl || item.fotoPengambilan || null,
     namaOrganisasi: item.okiPemilik || 'Organisasi',
     logoUrl: item.logoPemilikUrl,
     tanggalPengajuan: item.tanggalPengajuan || item.createdAt,

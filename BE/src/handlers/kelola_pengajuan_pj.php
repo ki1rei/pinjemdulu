@@ -24,7 +24,7 @@ function h_kj_list(array $p): void
         $w->add('status::text = ANY(CAST(? AS text[]))', [pg_array($st)]);
     }
     filter_cari($w, ['nama_pemohon', 'nim_pemohon']);
-    list_out(paginate(KOLOM_REQ_PJ, 'v_request_pj_detail', $w, "(status = 'Menunggu') DESC, id_request DESC"), 'req_pj_map');
+    list_out_urlkan(paginate(KOLOM_REQ_PJ, 'v_request_pj_detail', $w, "(status = 'Menunggu') DESC, id_request DESC"), MAP_REQ_PJ_URL);
 }
 
 /** Detail memuat lampiranUrl (tautan bertanda tangan berlaku 1 jam) untuk membuka surat. */

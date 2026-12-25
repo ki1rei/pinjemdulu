@@ -11,6 +11,9 @@ import { renderModal as renderModalComponent } from '../ui/modal.js';
 import { renderOrganisasiLogo } from '../ui/organisasi-badge.js';
 import { renderEmptyState } from '../ui/empty-state.js';
 import { renderContainerLoading, renderTableLoadingRow } from '../ui/loading-state.js';
+import { isMockEnabled } from '../services/client.js';
+import { resolveLampiranMeta } from '../lib/pengajuan-pj.js';
+import { renderMediaPreviewCard } from '../ui/media-preview.js';
 
 let rows = [];
 let isLoading = false;
@@ -215,10 +218,8 @@ function renderModal() {
   const status = statusInfo(row.status);
   const organization = (typeof row.organisasi === 'string' ? row.organisasi : row.organisasi?.namaOrganisasi) || row.okiPemohon || row.pemohon?.organisasi?.namaOrganisasi || row.pemohon?.displayOrganization || '—';
   const nim = row.pemohon?.nim || row.nimPemohon || row.nim || '—';
-  const rawLampiranName = row.lampiran?.nama || row.lampiran?.name || (row.lampiranUrl ? decodeURIComponent(String(row.lampiranUrl).split('?')[0].split('/').pop() || '') : '') || '';
-  const attachment = rawLampiranName;
-  const isImageAttachment = /\.(jpg|jpeg|png|webp|gif)$/i.test(rawLampiranName || String(row.lampiranUrl || '').split('?')[0]);
-  const attachmentIcon = isImageAttachment ? 'FileImage' : 'FileText';
+  const lampiran = resolveLampiranMeta(row, { emptyLabel: '', defaultFileLabel: 'Buka Berkas Surat SK' });
+  const attachment = lampiran.fileName;
   const statusClass = status.label === 'Menunggu' ? 'bg-amber-50 text-amber-600' : status.label === 'Disetujui' ? 'bg-green-50 text-green-700' : 'bg-red-50 text-red-600';
   const rejectionReasonText = row.alasanPenolakan || row.alasan_penolakan || '';
   return `
@@ -243,20 +244,15 @@ function renderModal() {
           ${status.label === 'Ditolak' ? `<div><p class="mb-2 text-base font-semibold text-slate-900">Alasan Penolakan</p><div class="rounded-2xl border border-slate-100 bg-white px-5 py-4 text-base font-medium text-slate-700 whitespace-pre-line">${escapeHtml(rejectionReasonText || '—')}</div></div>` : ''}
           <div>
             <p class="mb-2 text-base font-semibold text-slate-900">Lampiran Surat</p>
-            ${row.lampiranUrl
-              ? `<a href="${escapeHtml(row.lampiranUrl)}" target="_blank" rel="noopener noreferrer" class="group flex min-h-[62px] items-center justify-between gap-3 overflow-hidden rounded-2xl border border-slate-200 bg-white px-5 py-4 transition-colors hover:border-primary/40 hover:bg-slate-50">
-                  <span class="flex min-w-0 items-center gap-3">
-                    <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-slate-50 text-slate-500 group-hover:bg-primary/10 group-hover:text-primary">${renderIcon(attachmentIcon, 'h-5 w-5')}</span>
-                    <span class="truncate text-base font-medium text-primary group-hover:underline">${escapeHtml(attachment || 'Buka Berkas Surat SK')}</span>
-                  </span>
-                  <span class="inline-flex shrink-0 items-center gap-1.5 text-xs font-semibold text-primary"><span>Buka</span>${renderIcon('ExternalLink', 'h-4 w-4')}</span>
-                </a>
-                ${isImageAttachment ? `<a href="${escapeHtml(row.lampiranUrl)}" target="_blank" rel="noopener noreferrer" class="mt-3 block overflow-hidden rounded-2xl border border-slate-100 bg-slate-50 p-2"><img src="${escapeHtml(row.lampiranUrl)}" alt="${escapeHtml(attachment || 'Lampiran surat')}" class="mx-auto max-h-64 rounded-xl object-contain" /></a>` : ''}`
-              : `<div class="flex min-h-[62px] items-center gap-3 overflow-hidden rounded-2xl border border-slate-100 bg-white px-5 py-4">
-                  <span class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-slate-50 text-slate-400">${renderIcon(attachmentIcon, 'h-5 w-5')}</span>
-                  <span class="break-words text-base font-medium text-slate-800">${escapeHtml(attachment || 'Tidak ada lampiran surat')}</span>
-                </div>`
-            }
+            ${renderMediaPreviewCard({
+              url: lampiran.url,
+              file: row.lampiran,
+              fileName: lampiran.fileName,
+              type: lampiran.mimeType,
+              title: 'Lampiran Surat Pengajuan PJ',
+              defaultLabel: 'Buka Berkas Surat SK',
+              emptyMessage: attachment || 'Tidak ada lampiran surat',
+            })}
           </div>
         </div>
 
@@ -342,9 +338,9 @@ export async function mount(root) {
       modalRow = selected;
       feedbackModal = null;
       refresh();
-      if (selected && !selected.lampiranUrl) {
+      if (!isMockEnabled() && selected && !selected.lampiranUrl) {
         try {
-          const detail = await getRequestPjDetail(id);
+          const detail = await getRequestPjDetail(selected.idRequest || selected.id);
           if (detail && modalRow && String(modalRow.id) === String(id)) {
             modalRow = { ...modalRow, ...detail, id: modalRow.id };
             refresh();

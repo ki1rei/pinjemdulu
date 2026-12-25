@@ -23,6 +23,9 @@ import { validateFotoFile } from '../lib/inventaris-form.js';
 import { renderOrganisasiLogo } from '../ui/organisasi-badge.js';
 import { renderEmptyState } from '../ui/empty-state.js';
 import { renderContainerLoading, renderTableLoadingRow } from '../ui/loading-state.js';
+import { mountFileDropZones, unmountFileDropZones } from '../ui/file-drop.js';
+import { renderMediaPreviewCard, renderUploadPreviewBar } from '../ui/media-preview.js';
+import { sanitizeMediaUrl } from '../lib/pengajuan-pj.js';
 
 let isLoading = false;
 
@@ -61,6 +64,8 @@ let formData = {
   alasanPenolakan: '',
   kondisiPengembalian: 'baik',
   fotoKondisi: '',
+  fotoName: '',
+  fotoType: '',
   fotoError: '',
 };
 
@@ -464,11 +469,12 @@ function renderFormPengembalianPage() {
         </div>
         <div class="space-y-1.5">
           <label for="foto-kondisi" class="block text-sm font-medium text-slate-700">Foto Kondisi Barang Saat Dikembalikan</label>
-          <button type="button" data-action="choose-return-photo" class="flex min-h-[140px] w-full flex-col items-center justify-center rounded-xl border border-dashed border-slate-300 bg-slate-50 p-4 transition-colors hover:border-primary hover:bg-slate-50/70 focus:outline-none focus:ring-2 focus:ring-primary/20">
-            ${formData.fotoKondisi ? `<img src="${escapeHtml(formData.fotoKondisi)}" alt="Foto kondisi barang" class="max-h-40 rounded-lg object-contain">` : `<img src="assets/img/Image-Dropbox.png" alt="" class="mb-2 h-9 w-9 object-contain"><span class="text-sm font-medium text-slate-700">Pilih foto kondisi barang</span><span class="mt-1 text-xs text-slate-400">Format JPG atau PNG</span>`}
+          <button type="button" data-action="choose-return-photo" data-file-drop data-file-drop-input="foto-kondisi" class="flex min-h-[140px] w-full flex-col items-center justify-center rounded-xl border border-dashed ${formData.fotoError ? 'border-rose-400' : 'border-slate-300'} bg-slate-50 p-4 text-center transition-colors hover:border-primary hover:bg-slate-50/70 focus:outline-none focus:ring-2 focus:ring-primary/20">
+            ${formData.fotoKondisi ? `<img src="${escapeHtml(formData.fotoKondisi)}" alt="Foto kondisi barang" class="max-h-40 rounded-lg object-contain">` : `<img src="assets/img/Image-Dropbox.png" alt="" class="mb-2 h-9 w-9 object-contain"><span class="text-sm font-medium text-slate-700">Seret foto ke sini, atau pilih foto kondisi barang</span><span class="mt-1 text-xs text-slate-400">Format JPG atau PNG</span>`}
           </button>
+          ${formData.fotoKondisi ? renderUploadPreviewBar({ url: formData.fotoKondisi, fileName: formData.fotoName || 'Foto Kondisi Barang', type: formData.fotoType || 'image/jpeg', title: 'Preview Foto Kondisi Barang', defaultLabel: 'Foto Kondisi Barang' }) : ''}
           <input id="foto-kondisi" type="file" accept="image/jpeg,image/png,image/jpg" class="sr-only">
-          ${formData.fotoError ? `<p class="text-sm text-rose-600">${escapeHtml(formData.fotoError)}</p>` : ''}
+          ${formData.fotoError ? `<p id="return-photo-error" role="alert" class="text-sm text-rose-600">${escapeHtml(formData.fotoError)}</p>` : ''}
         </div>
       </div>
 
@@ -559,8 +565,12 @@ function renderModal() {
 
           ${isDikembalikan ? `<div class="flex items-center justify-between gap-6"><p class="text-base font-semibold text-slate-900">Diproses Oleh</p><p class="text-base font-medium text-slate-800">${escapeHtml(row.diprosesOleh || row.namaPeminjam || name)}</p></div>` : ''}
           ${isDikembalikan && row.kondisiPengembalian ? `<div class="flex items-center justify-between gap-6"><p class="text-base font-semibold text-slate-900">Kondisi Barang Saat Dikembalikan</p><span class="rounded-lg px-3 py-1.5 text-sm font-medium ${String(row.kondisiPengembalian).toLowerCase() === 'rusak' ? 'bg-rose-100 text-rose-700' : 'bg-emerald-50 text-emerald-700'}">${escapeHtml(row.kondisiPengembalian)}</span></div>` : ''}
-          <div><p class="mb-2 text-base font-semibold text-slate-900">Foto Barang Saat Diambil</p>${row.fotoPengambilan ? `<a href="${escapeHtml(row.fotoPengambilan)}" target="_blank" rel="noopener noreferrer" title="Buka foto di tab baru" class="inline-block overflow-hidden rounded-xl border border-slate-100 bg-slate-50 p-1.5 transition hover:border-primary/40"><img src="${escapeHtml(row.fotoPengambilan)}" alt="Foto barang saat diambil" class="max-h-56 rounded-lg object-contain"></a>` : `<p class="rounded-xl bg-slate-50 px-4 py-3 text-sm text-slate-500">Foto pengambilan belum tersedia.</p>`}</div>
-          ${isDikembalikan ? `<div><p class="mb-2 text-base font-semibold text-slate-900">Foto Barang Saat Dikembalikan</p>${row.fotoKondisi ? `<a href="${escapeHtml(row.fotoKondisi)}" target="_blank" rel="noopener noreferrer" title="Buka foto di tab baru" class="inline-block overflow-hidden rounded-xl border border-slate-100 bg-slate-50 p-1.5 transition hover:border-primary/40"><img src="${escapeHtml(row.fotoKondisi)}" alt="Foto barang saat dikembalikan" class="max-h-56 rounded-lg object-contain"></a>` : `<p class="rounded-xl bg-slate-50 px-4 py-3 text-sm text-slate-500">Foto pengembalian belum tersedia.</p>`}</div>` : ''}
+          ${(() => {
+            const pickupPhotoUrl = sanitizeMediaUrl(row.fotoPengambilan);
+            const returnPhotoUrl = sanitizeMediaUrl(row.fotoKondisi);
+            return `<div><p class="mb-2 text-base font-semibold text-slate-900">Foto Barang Saat Diambil</p>${renderMediaPreviewCard({ url: pickupPhotoUrl, type: 'image/jpeg', title: 'Foto Barang Saat Diambil', defaultLabel: 'Foto Barang Saat Diambil', emptyMessage: 'Foto pengambilan belum tersedia.' })}</div>
+          ${isDikembalikan ? `<div><p class="mb-2 text-base font-semibold text-slate-900">Foto Barang Saat Dikembalikan</p>${renderMediaPreviewCard({ url: returnPhotoUrl, type: 'image/jpeg', title: 'Foto Barang Saat Dikembalikan', defaultLabel: 'Foto Kondisi Saat Dikembalikan', emptyMessage: 'Foto pengembalian belum tersedia.' })}</div>` : ''}`;
+          })()}
           ${String(row.status).toLowerCase() === 'ditolak' ? `<div><p class="mb-2 text-base font-semibold text-slate-900">Alasan Penolakan</p><div class="rounded-2xl border border-slate-100 bg-white px-5 py-4 text-base font-medium text-slate-700">${escapeHtml(row.alasanPenolakan || 'Pengembalian ditolak oleh pengelola.')}</div></div>` : ''}
           <div><p class="mb-2 text-base font-semibold text-slate-900">Keperluan Peminjaman Barang</p><div class="rounded-2xl border border-slate-100 bg-white px-5 py-4 text-base font-medium text-slate-800">${escapeHtml(row.keperluan || 'Seminar BEM')}</div></div>
           ${isDikembalikan ? `<div><p class="mb-2 text-base font-semibold text-slate-900">Sanksi</p><div class="space-y-1.5 rounded-2xl border border-slate-100 bg-slate-50/60 px-5 py-4 text-sm leading-relaxed text-slate-700"><p class="font-semibold text-slate-900">Sanksi Keterlambatan dan Kehilangan Barang</p><p><strong>- Keterlambatan:</strong> Peminjam dapat dikenakan pembatasan peminjaman sementara.</p><p><strong>- Kehilangan:</strong> Peminjam wajib mengganti barang dengan barang serupa atau sesuai ketentuan pengelola.</p>${row.sanksi ? `<p><strong>Catatan:</strong> ${escapeHtml(row.sanksi)}</p>` : ''}</div></div>` : ''}
@@ -886,6 +896,7 @@ export function render() { return renderContent(); }
 
 export async function mount(root) {
   rootElement = root;
+  mountFileDropZones(root);
   searchTerm = '';
   currentPage = 1;
   clearToast({ removeDom: false });
@@ -901,6 +912,8 @@ export async function mount(root) {
     alasanPenolakan: '',
     kondisiPengembalian: 'baik',
     fotoKondisi: '',
+    fotoName: '',
+    fotoType: '',
     fotoError: '',
   };
   okiFilter = 'all';
@@ -969,6 +982,10 @@ export async function mount(root) {
               ...modalRow,
               ...detail,
               id: modalRow.id,
+              // Pertahankan status virtual 'Terlambat' saat detail diambil dari endpoint peminjaman.
+              status: modalRow.status || detail.status,
+              lewatTenggat: modalRow.lewatTenggat ?? detail.lewatTenggat,
+              waktuTerlambat: modalRow.waktuTerlambat ?? detail.waktuTerlambat,
               fotoPengambilan: detail.fotoPengambilanUrl || detail.fotoPengambilan || modalRow.fotoPengambilan || null,
               fotoKondisi: detail.fotoKondisiUrl || detail.fotoKondisi || modalRow.fotoKondisi || null,
               kondisiPengembalian: detail.kondisiKembali || detail.kondisiPengembalian || modalRow.kondisiPengembalian || null,
@@ -1112,6 +1129,8 @@ export async function mount(root) {
       formData.sanksi = '';
       formData.kondisiPengembalian = 'baik';
       formData.fotoKondisi = '';
+      formData.fotoName = '';
+      formData.fotoType = '';
       formData.fotoError = '';
       activeDialog = 'confirm-approve';
       refresh();
@@ -1356,6 +1375,8 @@ export async function mount(root) {
     }
     try {
       formData.fotoKondisi = await compressImageToDataUrl(file);
+      formData.fotoName = file.name || 'foto-kondisi.jpg';
+      formData.fotoType = file.type || 'image/jpeg';
       formData.fotoError = '';
       refresh();
     } catch {
@@ -1397,6 +1418,7 @@ export async function mount(root) {
 }
 
 export function unmount() {
+  unmountFileDropZones(rootElement);
   if (rootElement && clickHandler) rootElement.removeEventListener('click', clickHandler);
   if (rootElement && inputHandler) rootElement.removeEventListener('input', inputHandler);
   if (rootElement && changeHandler) rootElement.removeEventListener('change', changeHandler);
@@ -1429,6 +1451,8 @@ export function unmount() {
     alasanPenolakan: '',
     kondisiPengembalian: 'baik',
     fotoKondisi: '',
+    fotoName: '',
+    fotoType: '',
     fotoError: '',
   };
   okiFilter = 'all';

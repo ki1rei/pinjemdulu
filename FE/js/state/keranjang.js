@@ -9,10 +9,36 @@
  */
 
 import * as store from './store.js';
+import { getUser } from './session.js';
 import { ROLES } from '../lib/constants.js';
 
 const KERANJANG_KEY = 'keranjang';
+const ANON_OWNER_KEY = '__anon__';
 const MAX_JUMLAH = 999;
+
+/**
+ * Kunci pemilik keranjang aktif berdasarkan NIM + OKI aktif.
+ * Keranjang hanya terikat pada satu akun & satu OKI aktif.
+ * @param {object|null} [user]
+ * @returns {string}
+ */
+export function getKeranjangOwnerKey(user = getUser()) {
+  if (!user || typeof user !== 'object') return ANON_OWNER_KEY;
+  const nim = String(user.nim ?? user.id ?? '').trim();
+  const orgId =
+    user.idOrganisasi ??
+    user.organisasi?.idOrganisasi ??
+    user.organisasi?.id ??
+    user.displayOrganization ??
+    user.singkatan ??
+    user.organisasi?.singkatan ??
+    user.organisasi?.namaOrganisasi ??
+    user.namaOrganisasi ??
+    '';
+  const orgKey = String(orgId).trim().toLowerCase();
+  if (!nim && !orgKey) return ANON_OWNER_KEY;
+  return `${nim}::${orgKey}`;
+}
 
 /**
  * Beritahu seluruh aplikasi bahwa isi keranjang berubah.
@@ -37,13 +63,37 @@ function normalizeItem(raw) {
 }
 
 function readRaw() {
-  const data = store.loadFrom('session', KERANJANG_KEY, []);
-  if (!Array.isArray(data)) return [];
-  return data.map(normalizeItem).filter(Boolean);
+  const ownerKey = getKeranjangOwnerKey();
+  const data = store.loadFrom('session', KERANJANG_KEY, null);
+  if (!data) return [];
+
+  if (Array.isArray(data)) {
+    if (ownerKey !== ANON_OWNER_KEY) {
+      store.removeFrom('session', KERANJANG_KEY);
+      notifyKeranjangChanged();
+      return [];
+    }
+    return data.map(normalizeItem).filter(Boolean);
+  }
+
+  if (typeof data === 'object' && Array.isArray(data.items)) {
+    if (String(data.ownerKey || ANON_OWNER_KEY) !== ownerKey) {
+      store.removeFrom('session', KERANJANG_KEY);
+      notifyKeranjangChanged();
+      return [];
+    }
+    return data.items.map(normalizeItem).filter(Boolean);
+  }
+
+  return [];
 }
 
 function write(list) {
-  store.saveTo('session', KERANJANG_KEY, list);
+  const ownerKey = getKeranjangOwnerKey();
+  store.saveTo('session', KERANJANG_KEY, {
+    ownerKey,
+    items: list,
+  });
   notifyKeranjangChanged();
   return list;
 }
