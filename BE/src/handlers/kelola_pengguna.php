@@ -275,10 +275,26 @@ function h_rp_proses(array $p): void
     $id = path_id($p);
     $u = me();
     $req = req_pass_milik_oki($id, true);
-    $token = (string) db_val(
-        'SELECT sp_proses_request_password(CAST(:id AS integer), CAST(:nim AS varchar), CAST(:org AS integer))',
-        ['id' => $id, 'nim' => $u['nim'], 'org' => (int) $u['id_organisasi']]
-    );
+    $token = (string) db_tx(function () use ($id, $u): mixed {
+        $menungguSql = "UPDATE request_password r
+                           SET status = 'Menunggu',
+                               dikonfirmasi_pada = NULL
+                         WHERE r.id_request_password = :id
+                           AND r.pesan_terkirim IS NULL
+                           AND r.token_dipakai_pada IS NULL
+                           AND NOT EXISTS (
+                               SELECT 1 FROM request_password r2
+                                WHERE r2.nim = r.nim AND r2.status = 'Menunggu' AND r2.id_request_password <> r.id_request_password
+                           )";
+        // Pulihkan status Menunggu bila DB masih memakai fungsi lama atau belum dikonfirmasi pengiriman.
+        db_exec($menungguSql . " AND r.status = 'Dikonfirmasi'", ['id' => $id]);
+        $t = db_val(
+            'SELECT sp_proses_request_password(CAST(:id AS integer), CAST(:nim AS varchar), CAST(:org AS integer))',
+            ['id' => $id, 'nim' => $u['nim'], 'org' => (int) $u['id_organisasi']]
+        );
+        db_exec($menungguSql, ['id' => $id]);
+        return $t;
+    });
     $tautan = rtrim((string) env('FRONTEND_URL', 'http://localhost:5173'), '/') . '/reset-password?token=' . $token;
     $pesan = "Halo {$req['nama_pengguna']}, ini tautan untuk mengatur ulang password akun PinjemDulu kamu "
         . "(berlaku 24 jam dan hanya bisa dipakai sekali):\n$tautan";
